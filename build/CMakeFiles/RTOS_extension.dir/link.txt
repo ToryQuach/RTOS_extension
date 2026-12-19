@@ -1,1 +1,0 @@
-/usr/bin/cc -Wl,--dependency-file=CMakeFiles/RTOS_extension.dir/link.d CMakeFiles/RTOS_extension.dir/src/main.c.o CMakeFiles/RTOS_extension.dir/src/priorityQueue.c.o CMakeFiles/RTOS_extension.dir/src/scheduler.c.o -o RTOS_extension  lib/FreeRTOS-Kernel/libfreertos_kernel.a
