@@ -1,25 +1,45 @@
 #include "scheduler.h"
-#include "utils.h"
 #include "queue.h"
+#include "timers.h"
 
 #define MAX_TASK 10
-#define MAX_JOB 10
 #define MAX_EVENT 10
 #define SCHEDULER_STACK_DEPTH 4096
 #define SCHEDULER_PRIORITY 2
 #define TASK_STACK_DEPTH 4096
 #define TASK_DEFAULT_PRIORITY 3
+#define TIMER_DEFAULT_PERIOD 5
 
 static bool started = false;
+
 static task_t taskArr[MAX_TASK];
-static job_t  jobArr[MAX_JOB];
+static uint8_t taskCount = 0;
+
 static TaskHandle_t schedulerHandle;
 static QueueSetHandle_t eventQueueHandle;
+static TimerHandle_t timerHandle; 
+
+static uint8_t nextTaskToRelease = -1;
+static uint8_t curRunningTask = -1;
+
+static void getNextJob(void){
+
+}
 
 static schedulerTask(void* arg){
+    event_t e;
     while (true)
     {
+        if (xQueueReceive(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE) continue;
 
+        switch(e){
+            case eTASK_REGISTERED:
+                break;
+            case eJob_RELEASED:
+                break;
+        }
+
+        getNextJob();
     }
 }
 
@@ -29,6 +49,20 @@ static taskTask(void* arg){
     while (true){
         t->func();
     }
+}
+
+static void timerCallback(TimerHandle_t xTimer){
+    if (taskCount <= 0) return;
+
+    uint8_t minNextReleaseTime = 0;
+    for (int i = 1; i < taskCount; ++i)
+        if (taskArr[i].nextRelease < taskArr[minNextReleaseTime].nextRelease)
+            minNextReleaseTime = i;
+    
+    nextTaskToRelease = minNextReleaseTime;
+    TickType_t now = xTaskGetTickCount();
+    TickType_t delay = (taskArr[minNextReleaseTime].nextRelease > now) ? taskArr[minNextReleaseTime].nextRelease - now : 1;
+    xTimerChangePeriod(timerHandle, delay, 0);
 }
 
 bool schedulerStart(void){
@@ -42,6 +76,13 @@ bool schedulerStart(void){
         vTaskDelete(schedulerHandle);
         return false;
     }  
+
+    timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdTRUE, (void*)0, timerCallback);
+    if (timerHandle == NULL){
+        vTaskDelete(schedulerHandle);
+        vQueueDelete(eventQueueHandle);
+        return false;
+    }
 
     started = true;
     return true;
@@ -58,26 +99,29 @@ void schedulerStop(void){
 
     started = false;
 }
+
 bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func){
-    task_t newTask = {
+    if (taskCount >= MAX_TASK) return false;
+
+    taskArr[taskCount] = (task_t){
         .ID = ID,
         .period = period,
         .relDeadline = relDeadline,
         .nextRelease = offset,
         .func = func,
-        .handle = NULL
+        .handle = NULL,
+        .absDeadline = 0,
+        .running = false
     };
 
-    task_t* taskInArray = (task_t*)arrAdd(taskArr, &newTask);
-    if (taskInArray == NULL)
-        return false;
-    
     char c = (char)(ID + '0');
-    if (xTaskCreate(taskTask, &c, TASK_STACK_DEPTH, taskInArray, TASK_DEFAULT_PRIORITY, &taskInArray->handle) != pdTRUE){
-        arrRemove(taskArr, taskInArray);
+    if (xTaskCreate(taskTask, &c, TASK_STACK_DEPTH, &taskArr[taskCount], TASK_DEFAULT_PRIORITY, &taskArr[taskCount].handle) != pdTRUE){
         return false;
     }
+    vTaskSuspend(&taskArr[taskCount].handle);
     
+    ++taskCount;
+
     event_t e = eTASK_REGISTERED;
     xQueueSend(eventQueueHandle, &e, 0);
 
