@@ -1,0 +1,11 @@
+/home/triquach/development/RTOS_extension/build/CMakeFiles/RTOS_extension.dir
+/home/triquach/development/RTOS_extension/build/CMakeFiles/edit_cache.dir
+/home/triquach/development/RTOS_extension/build/CMakeFiles/rebuild_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/CMakeFiles/edit_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/CMakeFiles/rebuild_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/include/CMakeFiles/edit_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/include/CMakeFiles/rebuild_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/portable/CMakeFiles/freertos_kernel_port.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/portable/CMakeFiles/edit_cache.dir
+/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/portable/CMakeFiles/rebuild_cache.dir

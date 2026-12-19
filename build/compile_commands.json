@@ -1,0 +1,80 @@
+[
+{
+  "directory": "/home/triquach/development/RTOS_extension/build",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/RTOS_extension.dir/src/main.c.o -c /home/triquach/development/RTOS_extension/src/main.c",
+  "file": "/home/triquach/development/RTOS_extension/src/main.c",
+  "output": "CMakeFiles/RTOS_extension.dir/src/main.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/RTOS_extension.dir/src/priorityQueue.c.o -c /home/triquach/development/RTOS_extension/src/priorityQueue.c",
+  "file": "/home/triquach/development/RTOS_extension/src/priorityQueue.c",
+  "output": "CMakeFiles/RTOS_extension.dir/src/priorityQueue.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/RTOS_extension.dir/src/scheduler.c.o -c /home/triquach/development/RTOS_extension/src/scheduler.c",
+  "file": "/home/triquach/development/RTOS_extension/src/scheduler.c",
+  "output": "CMakeFiles/RTOS_extension.dir/src/scheduler.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/croutine.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/croutine.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/croutine.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/croutine.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/event_groups.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/event_groups.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/event_groups.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/event_groups.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/list.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/list.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/list.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/list.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/queue.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/queue.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/queue.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/queue.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/stream_buffer.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/stream_buffer.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/stream_buffer.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/stream_buffer.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/tasks.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/tasks.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/tasks.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/tasks.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/timers.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/timers.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/timers.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/timers.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/MemMang/heap_4.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/MemMang/heap_4.c",
+  "output": "lib/FreeRTOS-Kernel/CMakeFiles/freertos_kernel.dir/portable/MemMang/heap_4.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/portable",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel_port.dir/ThirdParty/GCC/Posix/port.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/port.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/port.c",
+  "output": "lib/FreeRTOS-Kernel/portable/CMakeFiles/freertos_kernel_port.dir/ThirdParty/GCC/Posix/port.c.o"
+},
+{
+  "directory": "/home/triquach/development/RTOS_extension/build/lib/FreeRTOS-Kernel/portable",
+  "command": "/usr/bin/cc  -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils -I/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/include/. -isystem /home/triquach/development/RTOS_extension/include -std=gnu11 -o CMakeFiles/freertos_kernel_port.dir/ThirdParty/GCC/Posix/utils/wait_for_event.c.o -c /home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils/wait_for_event.c",
+  "file": "/home/triquach/development/RTOS_extension/lib/FreeRTOS-Kernel/portable/ThirdParty/GCC/Posix/utils/wait_for_event.c",
+  "output": "lib/FreeRTOS-Kernel/portable/CMakeFiles/freertos_kernel_port.dir/ThirdParty/GCC/Posix/utils/wait_for_event.c.o"
+}
+]
