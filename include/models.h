@@ -1,7 +1,7 @@
 #pragma once
 
-#include "task.h"
 #include "FreeRTOS.h"
+#include "task.h"
 #include <stdint.h>
 
 typedef void (*taskFunc)(void);
@@ -23,3 +23,7 @@ typedef struct{
     TickType_t startTime;
     TickType_t absDeadline;
 } job_t;
+
+typedef enum{
+    eTASK_REGISTERED,
+} event_t;
