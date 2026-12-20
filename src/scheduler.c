@@ -22,6 +22,18 @@ static TimerHandle_t timerHandle;
 static uint8_t nextTaskToRelease = -1;
 static uint8_t curRunningTask = -1;
 
+static void getNextTaskToRelease(void){
+    uint8_t minNextReleaseTime = 0;
+    for (int i = 1; i < taskCount; ++i)
+        if (taskArr[i].state == sUNREADY && taskArr[i].nextRelease < taskArr[minNextReleaseTime].nextRelease)
+            minNextReleaseTime = i;
+    
+    nextTaskToRelease = minNextReleaseTime;
+    TickType_t now = xTaskGetTickCount();
+    TickType_t delay = (taskArr[minNextReleaseTime].nextRelease > now) ? taskArr[minNextReleaseTime].nextRelease - now : 1;
+    xTimerChangePeriod(timerHandle, delay, 0);   
+}
+
 static void getNextJob(void){
 
 }
@@ -34,6 +46,7 @@ static schedulerTask(void* arg){
 
         switch(e){
             case eTASK_REGISTERED:
+                getNextTaskToRelease();
                 break;
             case eJob_RELEASED:
                 break;
@@ -54,15 +67,11 @@ static taskTask(void* arg){
 static void timerCallback(TimerHandle_t xTimer){
     if (taskCount <= 0) return;
 
-    uint8_t minNextReleaseTime = 0;
-    for (int i = 1; i < taskCount; ++i)
-        if (taskArr[i].nextRelease < taskArr[minNextReleaseTime].nextRelease)
-            minNextReleaseTime = i;
-    
-    nextTaskToRelease = minNextReleaseTime;
-    TickType_t now = xTaskGetTickCount();
-    TickType_t delay = (taskArr[minNextReleaseTime].nextRelease > now) ? taskArr[minNextReleaseTime].nextRelease - now : 1;
-    xTimerChangePeriod(timerHandle, delay, 0);
+    taskArr[nextTaskToRelease].state = sRELEASED;
+    event_t e = eJob_RELEASED;
+    xQueueSend(eventQueueHandle, &e, 0);
+
+    getNextTaskToRelease();
 }
 
 bool schedulerStart(void){
@@ -111,7 +120,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         .func = func,
         .handle = NULL,
         .absDeadline = 0,
-        .running = false
+        .state = sUNREADY
     };
 
     char c = (char)(ID + '0');

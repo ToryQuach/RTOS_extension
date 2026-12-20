@@ -3,9 +3,20 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdint.h>
-#include <stdbool.h>
 
 typedef void (*taskFunc)(void);
+
+typedef enum{
+    eTASK_REGISTERED,
+    eJob_RELEASED
+} event_t;
+
+typedef enum{
+    sUNREADY,
+    sRELEASED,
+    sRUNNING,
+    sPREEMPTED
+} state_t;
 
 typedef struct{
     uint8_t ID;
@@ -18,10 +29,5 @@ typedef struct{
     TaskHandle_t handle;
     TickType_t absDeadline;
 
-    bool running;
+    state_t state;
 } task_t;
-
-typedef enum{
-    eTASK_REGISTERED,
-    eJob_RELEASED
-} event_t;
