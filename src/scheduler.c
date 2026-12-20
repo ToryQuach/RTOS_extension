@@ -23,19 +23,42 @@ static uint8_t nextTaskToRelease = -1;
 static uint8_t curRunningTask = -1;
 
 static void getNextTaskToRelease(void){
-    uint8_t minNextReleaseTime = 0;
-    for (int i = 1; i < taskCount; ++i)
-        if (taskArr[i].state == sUNREADY && taskArr[i].nextRelease < taskArr[minNextReleaseTime].nextRelease)
-            minNextReleaseTime = i;
+    if (taskCount <= 0) return;
     
-    nextTaskToRelease = minNextReleaseTime;
+    uint8_t minNextReleaseTimeTask = 0;
+    
+    if (taskCount > 1)
+        for (int i = 1; i < taskCount; ++i)
+            if (taskArr[i].state == sUNREADY && taskArr[i].nextRelease < taskArr[minNextReleaseTimeTask].nextRelease)
+                minNextReleaseTimeTask = i;
+    
+    if (taskArr[minNextReleaseTimeTask].state != sUNREADY) return;
+
+    nextTaskToRelease = minNextReleaseTimeTask;
     TickType_t now = xTaskGetTickCount();
-    TickType_t delay = (taskArr[minNextReleaseTime].nextRelease > now) ? taskArr[minNextReleaseTime].nextRelease - now : 1;
+    TickType_t delay = (taskArr[minNextReleaseTimeTask].nextRelease > now) ? taskArr[minNextReleaseTimeTask].nextRelease - now : 1;
     xTimerChangePeriod(timerHandle, delay, 0);   
 }
 
 static void getNextJob(void){
+    if (taskCount <= 0) return;
 
+    uint8_t minAbsDealineTask = 0;
+
+    if (taskCount > 1)
+        for (int i = 1; i < taskCount; ++i)
+            if ((taskArr[i].state == sRELEASED || taskArr[i].state == sPREEMPTED) && taskArr[i].absDeadline < taskArr[minAbsDealineTask].absDeadline)
+                minAbsDealineTask = i;
+    
+    if (minAbsDealineTask == curRunningTask) return;
+
+    taskArr[curRunningTask].state = sPREEMPTED;
+    taskArr[minAbsDealineTask].state = sRUNNING;
+
+    vTaskSuspend(taskArr[curRunningTask].handle);
+    vTaskResume(taskArr[minAbsDealineTask].handle);
+
+    curRunningTask = minAbsDealineTask;
 }
 
 static schedulerTask(void* arg){
@@ -49,10 +72,10 @@ static schedulerTask(void* arg){
                 getNextTaskToRelease();
                 break;
             case eJob_RELEASED:
+                getNextJob();
                 break;
         }
 
-        getNextJob();
     }
 }
 
