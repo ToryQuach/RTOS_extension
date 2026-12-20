@@ -10,6 +10,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(APP_SOURCES
     src/main.c
     src/scheduler.c
+    src/logger.c
 )
 
 # ---- FreeRTOS-Kernel configuration (must come before add_subdirectory) ----
