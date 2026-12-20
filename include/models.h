@@ -8,7 +8,8 @@ typedef void (*taskFunc)(void);
 
 typedef enum{
     eTASK_REGISTERED,
-    eJob_RELEASED
+    eJOB_RELEASED,
+    eJOB_COMPLETED
 } event_t;
 
 typedef enum{

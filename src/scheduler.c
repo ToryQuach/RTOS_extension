@@ -50,6 +50,15 @@ static void getNextJob(void){
             if ((taskArr[i].state == sRELEASED || taskArr[i].state == sPREEMPTED) && taskArr[i].absDeadline < taskArr[minAbsDealineTask].absDeadline)
                 minAbsDealineTask = i;
     
+    if (curRunningTask == -1){
+        taskArr[minAbsDealineTask].state = sRUNNING;
+        vTaskResume(taskArr[minAbsDealineTask].handle);
+
+        curRunningTask = minAbsDealineTask;
+
+        return;
+    }
+    
     if (minAbsDealineTask == curRunningTask) return;
 
     taskArr[curRunningTask].state = sPREEMPTED;
@@ -59,6 +68,17 @@ static void getNextJob(void){
     vTaskResume(taskArr[minAbsDealineTask].handle);
 
     curRunningTask = minAbsDealineTask;
+}
+
+static void onJobComplete(void){
+    task_t* t = &taskArr[curRunningTask];
+    
+    t->nextRelease += t->period;
+    t->absDeadline += t->period;
+    t->state = sUNREADY;
+
+    vTaskSuspend(t->handle);
+    curRunningTask = -1;
 }
 
 static schedulerTask(void* arg){
@@ -71,7 +91,11 @@ static schedulerTask(void* arg){
             case eTASK_REGISTERED:
                 getNextTaskToRelease();
                 break;
-            case eJob_RELEASED:
+            case eJOB_RELEASED:
+                getNextJob();
+                break;
+            case eJOB_COMPLETED:
+                onJobComplete();
                 getNextJob();
                 break;
         }
@@ -84,6 +108,9 @@ static taskTask(void* arg){
     
     while (true){
         t->func();
+
+        event_t e = eJOB_COMPLETED;
+        xQueueSend(eventQueueHandle, &e, 0);
     }
 }
 
@@ -91,7 +118,7 @@ static void timerCallback(TimerHandle_t xTimer){
     if (taskCount <= 0) return;
 
     taskArr[nextTaskToRelease].state = sRELEASED;
-    event_t e = eJob_RELEASED;
+    event_t e = eJOB_RELEASED;
     xQueueSend(eventQueueHandle, &e, 0);
 
     getNextTaskToRelease();
