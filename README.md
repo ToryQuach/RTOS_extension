@@ -4,10 +4,10 @@
 In this repo, I extend freeRTOS's scheduler with EDF, SRP, CBS, and multiprocessor support.
 
 ## ROADMAP
-[x] Earliest Deadline First   (EDF) \
-[ ] Stack Resource Policy     (SRP) \
-[ ] Constant Bandwidth Server (CBS)
-[ ] Multiprocessor support
+- [x] Earliest Deadline First   (EDF)
+- [ ] Stack Resource Policy     (SRP)
+- [ ] Constant Bandwidth Server (CBS)
+- [ ] Multiprocessor support
 
 ## DEV LOG
 ### LOG 1:
