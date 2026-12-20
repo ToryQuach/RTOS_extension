@@ -8,7 +8,7 @@
 #define MAX_EVENT               10
 #define SCHEDULER_STACK_DEPTH   4096
 #define SCHEDULER_PRIORITY      5
-#define TASK_STACK_DEPTH        4096
+#define TASK_STACK_DEPTH        1024
 #define TASK_DEFAULT_PRIORITY   3
 #define TIMER_DEFAULT_PERIOD    5
 

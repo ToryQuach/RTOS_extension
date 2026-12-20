@@ -6,3 +6,6 @@ build:
 
 clean:
 	rm -rf build
+
+run:
+	./build/RTOS_extension
