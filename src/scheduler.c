@@ -1,6 +1,9 @@
 #include "scheduler.h"
+#include "logger.h"
 #include "queue.h"
 #include "timers.h"
+
+const char* TAG = "SCHEDULER";
 
 /* ---------- Config ---------- */
 
@@ -61,15 +64,24 @@ static void getNextJob(void){
 
     if (best == -1 || best == curRunningTask) return;
 
-    if (curRunningTask != -1){
-        taskArr[curRunningTask].state = sPREEMPTED;
-        vTaskSuspend(taskArr[curRunningTask].handle);
-    }
-
     task_t* t = &taskArr[best];
     bool firstRun = (t->state == sRELEASED);
+
+    if (curRunningTask != -1){
+        task_t* old = &taskArr[curRunningTask];
+        LOG_DEBUG(TAG, "task %u preempted by task %u (deadline %lu < %lu)",
+                  old->ID, t->ID,
+                  (unsigned long)t->absDeadline, (unsigned long)old->absDeadline);
+        old->state = sPREEMPTED;
+        vTaskSuspend(old->handle);
+    }
+
     t->state = sRUNNING;
     curRunningTask = best;
+
+    LOG_DEBUG(TAG, "task %u %s (deadline %lu)",
+              t->ID,
+              firstRun ? "started" : "resumed", (unsigned long)t->absDeadline);
 
     if (firstRun)
         xTaskNotifyGive(t->handle);   /* fresh job: blocked on notify */
@@ -79,6 +91,15 @@ static void getNextJob(void){
 
 static void onJobComplete(void){
     task_t* t = &taskArr[curRunningTask];
+    TickType_t now = xTaskGetTickCount();
+
+    if (now > t->absDeadline)
+        LOG_WARN(TAG, "task %u MISSED deadline %lu by %lu ticks",
+                 t->ID,
+                 (unsigned long)t->absDeadline, (unsigned long)(now - t->absDeadline));
+    else
+        LOG_DEBUG(TAG, "task %u completed (slack %lu)",
+                  t->ID, (unsigned long)(t->absDeadline - now));
 
     t->nextRelease += t->period;
     t->absDeadline += t->period;
@@ -100,14 +121,21 @@ static void schedulerTask(void* arg){
                 getNextTaskToRelease();
                 break;
             case eJOB_RELEASED:
-                if (nextTaskToRelease != -1 && taskArr[nextTaskToRelease].nextRelease <= xTaskGetTickCount())
+                if (nextTaskToRelease != -1 && taskArr[nextTaskToRelease].nextRelease <= xTaskGetTickCount()){
                     taskArr[nextTaskToRelease].state = sRELEASED;
+                    LOG_DEBUG(TAG, "task %u released",
+                              taskArr[nextTaskToRelease].ID);
+                } else {
+                    LOG_DEBUG(TAG, "timer fired but no task due");
+                }
                 getNextTaskToRelease();
                 getNextJob();
                 break;
             case eJOB_COMPLETED:
-                if (curRunningTask == -1)
+                if (curRunningTask == -1){
+                    LOG_WARN(TAG, "completion event with no running job");
                     break;
+                }
 
                 onJobComplete();
                 getNextTaskToRelease();
@@ -142,30 +170,40 @@ bool schedulerStart(void){
 
     eventQueueHandle = xQueueCreate(MAX_EVENT, sizeof(event_t));
     if (eventQueueHandle == NULL){
+        LOG_ERROR(TAG, "failed to create event queue");
         return false;
     }
 
     timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, timerCallback);
     if (timerHandle == NULL){
+        LOG_ERROR(TAG, "failed to create release timer");
         vQueueDelete(eventQueueHandle);
         return false;
     }
 
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
+        LOG_ERROR(TAG, "failed to create scheduler task");
         vQueueDelete(eventQueueHandle);
         xTimerDelete(timerHandle, portMAX_DELAY);
 
         return false;
     }
 
+    LOG_DEBUG(TAG, "Scheduler Started!");
     started = true;
     return true;
 }
 
 bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func){
-    if (!started) return false;
+    if (!started){
+        LOG_ERROR(TAG, "registerTask(%u) before scheduler started", ID);
+        return false;
+    }
 
-    if (taskCount >= MAX_TASK) return false;
+    if (taskCount >= MAX_TASK){
+        LOG_ERROR(TAG, "registerTask(%u) failed: task table full (%d)", ID, MAX_TASK);
+        return false;
+    }
 
     taskArr[taskCount] = (task_t){
         .ID = ID,
@@ -180,14 +218,18 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
 
     char name[2] = {(char)('0' + ID), 0};
     if (xTaskCreate(taskTask, name, TASK_STACK_DEPTH, &taskArr[taskCount], TASK_DEFAULT_PRIORITY, &taskArr[taskCount].handle) != pdPASS){
+        LOG_ERROR(TAG, "registerTask(%u) failed: xTaskCreate out of memory", ID);
         return false;
     }
 
     ++taskCount;
 
     event_t e = eTASK_REGISTERED;
-    xQueueSend(eventQueueHandle, &e, 0);
+    if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
+        LOG_WARN(TAG, "event queue full, registration event dropped for task %u", ID);
 
+    LOG_DEBUG(TAG, "registered task %u (period=%lu, deadline=%lu, offset=%lu)",
+              ID, (unsigned long)period, (unsigned long)relDeadline, (unsigned long)offset);
     return true;
 }
 
@@ -205,4 +247,6 @@ void schedulerStop(void){
     taskCount = 0;
     curRunningTask = nextTaskToRelease = -1;
     started = false;
+
+    LOG_DEBUG(TAG, "Scheduler stopped!");
 }
