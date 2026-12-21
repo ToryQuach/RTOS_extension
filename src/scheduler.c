@@ -4,7 +4,7 @@
 #include "queue.h"
 #include "timers.h"
 
-const static char* TAG = "SCHEDULER";
+static const char* TAG = "SCHEDULER";
 
 /* ---------- Config ---------- */
 
@@ -27,13 +27,13 @@ const static char* TAG = "SCHEDULER";
 static bool started = false;
 
 static task_t  taskArr[MAX_TASK];
-static uint8_t taskCount = 0;
+static int taskCount = 0;
 
 static uint32_t resCelArr[MAX_SHARED_RESOURCE];
 static stack_t resGlobalCel;
 
-static size_t nextTaskToRelease = -1;
-static size_t curRunningTask    = -1;
+static int nextTaskToRelease = -1;
+static int curRunningTask    = -1;
 
 static TaskHandle_t  schedulerHandle;
 static QueueHandle_t eventQueueHandle;
@@ -44,8 +44,8 @@ static TimerHandle_t timerHandle;
 // Pick the unready task with the earliest release and arm the one-shot timer for it.
 static void getNextTaskToRelease(void){
     // Get task by the earliest next release time
-    size_t best = -1;
-    for (size_t i = 0; i < taskCount; ++i){
+    int best = -1;
+    for (int i = 0; i < taskCount; ++i){
         if (taskArr[i].state != sUNREADY) continue;
 
         if (best == -1 || taskArr[i].nextRelease < taskArr[best].nextRelease)
@@ -61,13 +61,17 @@ static void getNextTaskToRelease(void){
     // Re-arms the timer to wait until time to release next job
     TickType_t now = xTaskGetTickCount();
     TickType_t delay = (taskArr[best].nextRelease > now) ? taskArr[best].nextRelease - now : 1;
-    xTimerChangePeriod(timerHandle, delay, 0);
+    xTimerChangePeriod(timerHandle, delay, 10);
+
+    LOG_DEBUG(TAG, "Next release: %lu, now: %lu",
+          (unsigned long)taskArr[best].nextRelease,
+          (unsigned long)xTaskGetTickCount());
 }
 
 // EDF job selection
-static size_t edfJobSelect(bool startedOnly){
-    size_t best = -1;
-    for (size_t i = 0; i < taskCount; ++i){
+static int edfJobSelect(bool startedOnly){
+    int best = -1;
+    for (int i = 0; i < taskCount; ++i){
         task_t* t = &taskArr[i];
 
         if (t->state == sUNREADY) continue;
@@ -83,7 +87,7 @@ static size_t edfJobSelect(bool startedOnly){
 
 static void getNextJob(void){
     // Get next edf job
-    size_t best = edfJobSelect(false);
+    int best = edfJobSelect(false);
 
     if (best == -1 || best == curRunningTask) return;
 
@@ -162,6 +166,8 @@ static void onJobComplete(void){
 /* ---------- FreeRTOS entry points ---------- */
 
 static void schedulerTask(void* arg){
+    (void)arg;
+
     event_t e;
     while (true)
     {
@@ -170,7 +176,7 @@ static void schedulerTask(void* arg){
         switch(e){
             case eTASK_REGISTERED:
                 getNextTaskToRelease();
-                break;
+                 break;
             case eJOB_RELEASED:
                 if (nextTaskToRelease != -1 && taskArr[nextTaskToRelease].nextRelease <= xTaskGetTickCount()){
                     taskArr[nextTaskToRelease].state = sRELEASED;
@@ -215,8 +221,13 @@ static void taskTask(void* arg){
 
 // Release a new job everytime timer runs out
 static void timerCallback(TimerHandle_t xTimer){
+    (void)xTimer;
+
+    LOG_DEBUG(TAG, "Release timer fired");
     event_t e = eJOB_RELEASED;
-    xQueueSend(eventQueueHandle, &e, 0);
+
+    if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
+        LOG_ERROR(TAG, "Failed to send release event");
 }
 
 /* ---------- Public API ---------- */
@@ -265,7 +276,7 @@ void schedulerStop(void){
 
     xTimerDelete(timerHandle, portMAX_DELAY);   /* first: no more events */
 
-    for (size_t i = 0; i < taskCount; ++i)
+    for (int i = 0; i < taskCount; ++i)
         vTaskDelete(taskArr[i].handle);
 
     vTaskDelete(schedulerHandle);

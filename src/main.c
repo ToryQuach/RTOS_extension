@@ -66,7 +66,7 @@ static void task3(void) {
 }
 
 int main(void) {
-    loggerInit(tskIDLE_PRIORITY + 1, 512);
+    loggerInit(tskIDLE_PRIORITY + 3, 512);
 
     schedulerStart();
 

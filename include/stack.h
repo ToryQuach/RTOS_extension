@@ -6,7 +6,7 @@
 #define MAX_STACK_SIZE 50
 
 typedef struct{
-    uint8_t arr[MAX_STACK_SIZE];
+    uint32_t arr[MAX_STACK_SIZE];
     int top;
 } stack_t;
 
