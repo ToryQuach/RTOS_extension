@@ -35,6 +35,11 @@ add_subdirectory(lib/FreeRTOS-Kernel)
 
 add_executable(${PROJECT_NAME} ${APP_SOURCES})
 
+target_compile_options(${PROJECT_NAME} PRIVATE
+    -Wall
+    -Wextra
+    -Wsign-compare
+)
 target_include_directories(${PROJECT_NAME} PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
