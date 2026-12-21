@@ -1,7 +1,7 @@
 # FreeRTOS extension
 
 ## Summary
-In this repo, I extend freeRTOS's scheduler with EDF, SRP, CBS, and multiprocessor support.
+In this repo, I extend freeRTOS's scheduler with EDF, SRP, CBS, and multiprocessor support. Probably not perfect tho.
 
 ## ROADMAP
 - [x] Earliest Deadline First   (EDF)
