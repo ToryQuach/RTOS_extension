@@ -9,6 +9,7 @@ const char* TAG = "SCHEDULER";
 
 #define MAX_TASK                10
 #define MAX_EVENT               10
+#define MAX_SHARED_RESOURCE     10
 #define SCHEDULER_STACK_DEPTH   4096
 #define SCHEDULER_PRIORITY      5
 #define TASK_STACK_DEPTH        1024
@@ -21,6 +22,8 @@ static bool started = false;
 
 static task_t  taskArr[MAX_TASK];
 static uint8_t taskCount = 0;
+
+static uint8_t sharedResArr[MAX_SHARED_RESOURCE];
 
 static size_t nextTaskToRelease = -1;
 static size_t curRunningTask    = -1;
@@ -194,6 +197,24 @@ bool schedulerStart(void){
     return true;
 }
 
+void schedulerStop(void){
+    if (!started) return;
+
+    xTimerDelete(timerHandle, portMAX_DELAY);   /* first: no more events */
+
+    for (size_t i = 0; i < taskCount; ++i)
+        vTaskDelete(taskArr[i].handle);
+
+    vTaskDelete(schedulerHandle);
+    vQueueDelete(eventQueueHandle);
+
+    taskCount = 0;
+    curRunningTask = nextTaskToRelease = -1;
+    started = false;
+
+    LOG_DEBUG(TAG, "Scheduler stopped!");
+}
+
 bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func){
     if (!started){
         LOG_ERROR(TAG, "registerTask(%u) before scheduler started", ID);
@@ -233,20 +254,10 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
     return true;
 }
 
-void schedulerStop(void){
-    if (!started) return;
+void takeLock(uint8_t ID){
 
-    xTimerDelete(timerHandle, portMAX_DELAY);   /* first: no more events */
+}
 
-    for (size_t i = 0; i < taskCount; ++i)
-        vTaskDelete(taskArr[i].handle);
+void giveLock(uint8_t ID){
 
-    vTaskDelete(schedulerHandle);
-    vQueueDelete(eventQueueHandle);
-
-    taskCount = 0;
-    curRunningTask = nextTaskToRelease = -1;
-    started = false;
-
-    LOG_DEBUG(TAG, "Scheduler stopped!");
 }
