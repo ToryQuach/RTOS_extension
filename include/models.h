@@ -38,4 +38,5 @@ typedef struct{
 typedef struct{
     bool locked;
     uint32_t ceiling;
+    TaskHandle_t owner;
 } resource_t;

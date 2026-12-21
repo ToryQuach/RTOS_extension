@@ -79,6 +79,14 @@ static uint32_t updateSystemCeiling(void){
     return c;        
 }
 
+// Check if task owns the locked resource
+static bool taskOwnsLockedResource(task_t* t){
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
+        if (resArr[i].locked && resArr[i].owner == t->handle)
+            return true;
+    return false;
+}
+
 // SRP and EDF job selection
 static int srpAndEdfJobSelect(void){
     int best = -1;
@@ -92,21 +100,21 @@ static int srpAndEdfJobSelect(void){
     for (int i = 0; i < taskCount; ++i){
         task_t* t = &taskArr[i];
 
-        if (t->state != sRELEASED && t->state !=sPREEMPTED) continue;
+        if (t->state == sUNREADY) continue;
 
         // SRP gate
-        if (t->relDeadline >= globalCeiling) continue;
+        if (t->relDeadline >= globalCeiling && !taskOwnsLockedResource(t)) continue;
 
         if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
             best = i;
     }
 
-    // preserve current running task if no better candidate
-    if (curRunningTask != -1){
-        task_t* running = &taskArr[curRunningTask];
-        if (best == -1 || running->absDeadline < taskArr[best].absDeadline)
-            best = curRunningTask;
-    }
+    // // preserve current running task if no better candidate
+    // if (curRunningTask != -1){
+    //     task_t* running = &taskArr[curRunningTask];
+    //     if (best == -1 || running->absDeadline < taskArr[best].absDeadline)
+    //         best = curRunningTask;
+    // }
 
     return best;
 }
@@ -251,8 +259,9 @@ bool schedulerStart(void){
 
     // Initialize resArr
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
-        resArr[i].locked = false;
+        resArr[i].locked  = false;
         resArr[i].ceiling = MIN_PREEMPTION_LEVEL;
+        resArr[i].owner   = NULL;
     }
 
     globalCeiling = MIN_PREEMPTION_LEVEL;
@@ -325,7 +334,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         if ((resBitMask >> i) & 1)
             resArr[i].ceiling = min(resArr[i].ceiling, (uint32_t)relDeadline);
     }
-    taskENTER_CRITICAL();
+    taskEXIT_CRITICAL();
 
     ++taskCount;
 
@@ -339,6 +348,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
 }
 
 void takeLock(uint32_t ID){
+    taskENTER_CRITICAL();
     if (!started){
         LOG_ERROR(TAG, "takeLock(%u) before scheduler started", ID);
         return;
@@ -350,7 +360,6 @@ void takeLock(uint32_t ID){
     }
 
 
-    taskENTER_CRITICAL();
 
     if (resArr[ID].locked){
         taskEXIT_CRITICAL();
@@ -359,15 +368,17 @@ void takeLock(uint32_t ID){
     }
 
     resArr[ID].locked = true;
+    resArr[ID].owner  = xTaskGetCurrentTaskHandle();
 
     updateSystemCeiling();
 
-    taskEXIT_CRITICAL();
-
+    
     LOG_DEBUG(TAG, "resource %u is locked", ID);
+    taskEXIT_CRITICAL();
 }
 
 void giveLock(uint32_t ID){
+    taskENTER_CRITICAL();
     if (!started){
         LOG_ERROR(TAG, "giveLock(%u) before scheduler started", ID);
         return;
@@ -379,7 +390,6 @@ void giveLock(uint32_t ID){
     }
 
 
-    taskENTER_CRITICAL();
     
     if (!resArr[ID].locked){
         taskEXIT_CRITICAL();
@@ -388,14 +398,15 @@ void giveLock(uint32_t ID){
     }
 
     resArr[ID].locked = false;
+    resArr[ID].owner = NULL;
 
     updateSystemCeiling();
-
-    taskEXIT_CRITICAL();
-
+    
+    LOG_DEBUG(TAG, "resource %u is unlocked", ID);
+    
     event_t e = eRES_UNLOCKED;
     if (xQueueSend(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE)
-        LOG_WARN(TAG, "event queue full, unlock event dropped");
-
-    LOG_DEBUG(TAG, "resource %u is unlocked", ID);
+    LOG_WARN(TAG, "event queue full, unlock event dropped");
+    
+    taskEXIT_CRITICAL();
 }

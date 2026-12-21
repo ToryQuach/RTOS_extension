@@ -38,7 +38,7 @@ static void burn_ticks(TickType_t ticks) {
 
 static void task1(void) {
     /* Low-frequency, longest budget; holds R_BUS across preemption window */
-    burn_ticks(SEC_TO_TICKS(1));
+    burn_ticks(SEC_TO_TICKS(0));
 
     takeLock(R_BUS);
     burn_ticks(SEC_TO_TICKS(2));
