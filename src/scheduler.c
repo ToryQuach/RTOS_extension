@@ -18,6 +18,10 @@ const static char* TAG = "SCHEDULER";
 #define TASK_DEFAULT_PRIORITY   3
 #define TIMER_DEFAULT_PERIOD    5
 
+#ifndef min
+#define min(a, b) (((a) < (b)) ? (a) : (b))
+#endif
+
 /* ---------- State (owned by the scheduler task once started) ---------- */
 
 static bool started = false;
@@ -321,7 +325,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
     return true;
 }
 
-void takeLock(uint8_t ID){
+void takeLock(uint32_t ID){
     if (!started){
         LOG_ERROR(TAG, "takeLock(%u) before scheduler started", ID);
         return;
@@ -350,7 +354,7 @@ void takeLock(uint8_t ID){
     LOG_DEBUG(TAG, "resource %u is locked", ID);
 }
 
-void giveLock(uint8_t ID){
+void giveLock(uint32_t ID){
     if (!started){
         LOG_ERROR(TAG, "giveLock(%u) before scheduler started", ID);
         return;
