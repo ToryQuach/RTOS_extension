@@ -1,6 +1,5 @@
 #include "scheduler.h"
 #include "logger.h"
-#include "stack.h"
 #include "queue.h"
 #include "timers.h"
 
@@ -29,8 +28,8 @@ static bool started = false;
 static task_t  taskArr[MAX_TASK];
 static int taskCount = 0;
 
-static uint32_t resCelArr[MAX_SHARED_RESOURCE];
-static stack_t resGlobalCel;
+static resource_t resArr[MAX_SHARED_RESOURCE];
+static uint32_t globalCeiling;
 
 static int nextTaskToRelease = -1;
 static int curRunningTask    = -1;
@@ -68,24 +67,45 @@ static void getNextTaskToRelease(void){
           (unsigned long)xTaskGetTickCount());
 }
 
+// Update the global ceilling
+static uint32_t updateSystemCeiling(void){
+    uint32_t c = MIN_PREEMPTION_LEVEL;
+
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
+        if (resArr[i].locked)
+            c = min(c, resArr[i].ceiling);
+
+    globalCeiling = c;
+    return c;        
+}
+
 // SRP and EDF job selection
 static int srpAndEdfJobSelect(void){
     int best = -1;
 
     taskENTER_CRITICAL();
-    uint32_t globalCeiling = stackPeek(&resGlobalCel);
+
+    updateSystemCeiling();
+    
     taskEXIT_CRITICAL();
     
     for (int i = 0; i < taskCount; ++i){
         task_t* t = &taskArr[i];
 
-        if (t->state == sUNREADY) continue;
+        if (t->state != sRELEASED && t->state !=sPREEMPTED) continue;
 
         // SRP gate
-        if (t->state == sRELEASED && t->relDeadline >= globalCeiling) continue;
+        if (t->relDeadline >= globalCeiling) continue;
 
         if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
             best = i;
+    }
+
+    // preserve current running task if no better candidate
+    if (curRunningTask != -1){
+        task_t* running = &taskArr[curRunningTask];
+        if (best == -1 || running->absDeadline < taskArr[best].absDeadline)
+            best = curRunningTask;
     }
 
     return best;
@@ -229,12 +249,13 @@ bool schedulerStart(void){
         return false;
     }
 
-    // Initialize resCelArr
-    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
-        resCelArr[i] = MIN_PREEMPTION_LEVEL;
+    // Initialize resArr
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
+        resArr[i].locked = false;
+        resArr[i].ceiling = MIN_PREEMPTION_LEVEL;
+    }
 
-    stackInitialize(&resGlobalCel);
-    stackPush(&resGlobalCel, (uint32_t)MIN_PREEMPTION_LEVEL);
+    globalCeiling = MIN_PREEMPTION_LEVEL;
 
     // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
@@ -298,11 +319,13 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         return false;
     }
 
+    taskENTER_CRITICAL();
     // Update the share resource table 
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
         if ((resBitMask >> i) & 1)
-            resCelArr[i] = min(resCelArr[i], (uint32_t)relDeadline);
+            resArr[i].ceiling = min(resArr[i].ceiling, (uint32_t)relDeadline);
     }
+    taskENTER_CRITICAL();
 
     ++taskCount;
 
@@ -326,20 +349,20 @@ void takeLock(uint32_t ID){
         return;
     }
 
-    bool isPushed = false;
 
     taskENTER_CRITICAL();
-    if (!stackIsFull(&resGlobalCel)){
-        stackPush(&resGlobalCel, min(stackPeek(&resGlobalCel), resCelArr[ID]));
-        isPushed = true;
-    }
-    taskEXIT_CRITICAL();
 
-    if (!isPushed){
-        LOG_ERROR(TAG, "resource %u failed to be locked", ID);
-        configASSERT(isPushed);
+    if (resArr[ID].locked){
+        taskEXIT_CRITICAL();
+        LOG_ERROR(TAG, "resource %u is already locked", ID);
         return;
     }
+
+    resArr[ID].locked = true;
+
+    updateSystemCeiling();
+
+    taskEXIT_CRITICAL();
 
     LOG_DEBUG(TAG, "resource %u is locked", ID);
 }
@@ -355,19 +378,20 @@ void giveLock(uint32_t ID){
         return;
     }
 
-    bool isPopped = false;
 
     taskENTER_CRITICAL();
-    if (stackSize(&resGlobalCel) > 1){
-        stackPop(&resGlobalCel);
-        isPopped = true;
-    }
-    taskEXIT_CRITICAL();
-
-    if (!isPopped){
+    
+    if (!resArr[ID].locked){
+        taskEXIT_CRITICAL();
         LOG_ERROR(TAG, "resource %u was never locked", ID);
         return;
     }
+
+    resArr[ID].locked = false;
+
+    updateSystemCeiling();
+
+    taskEXIT_CRITICAL();
 
     event_t e = eRES_UNLOCKED;
     if (xQueueSend(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE)

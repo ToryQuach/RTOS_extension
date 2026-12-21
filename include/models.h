@@ -3,6 +3,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdint.h>
+#include <stdbool.h>
 
 typedef void (*taskFunc)(void);
 
@@ -33,3 +34,8 @@ typedef struct{
 
     state_t state;
 } task_t;
+
+typedef struct{
+    bool locked;
+    uint32_t ceiling;
+} resource_t;
