@@ -10,6 +10,7 @@ const char* TAG = "SCHEDULER";
 #define MAX_TASK                10
 #define MAX_EVENT               10
 #define MAX_SHARED_RESOURCE     10
+#define MIN_PREEMPTION_LEVEL    0xFF
 #define SCHEDULER_STACK_DEPTH   4096
 #define SCHEDULER_PRIORITY      5
 #define TASK_STACK_DEPTH        1024
@@ -23,7 +24,8 @@ static bool started = false;
 static task_t  taskArr[MAX_TASK];
 static uint8_t taskCount = 0;
 
-static uint8_t sharedResArr[MAX_SHARED_RESOURCE];
+static uint32_t resCelArr[MAX_SHARED_RESOURCE];
+static uint32_t resGlobalCel = 0;
 
 static size_t nextTaskToRelease = -1;
 static size_t curRunningTask    = -1;
@@ -192,6 +194,10 @@ bool schedulerStart(void){
         return false;
     }
 
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
+        resCelArr[i] = MIN_PREEMPTION_LEVEL;
+    }
+
     LOG_DEBUG(TAG, "Scheduler Started!");
     started = true;
     return true;
@@ -215,7 +221,7 @@ void schedulerStop(void){
     LOG_DEBUG(TAG, "Scheduler stopped!");
 }
 
-bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func){
+bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func, uint32_t resBitMask){
     if (!started){
         LOG_ERROR(TAG, "registerTask(%u) before scheduler started", ID);
         return false;
@@ -243,6 +249,11 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         return false;
     }
 
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
+        uint32_t ID = (resBitMask >> i) && 0x00000001;
+        resCelArr[ID] = min(resCelArr[ID], relDeadline);
+    }
+
     ++taskCount;
 
     event_t e = eTASK_REGISTERED;
@@ -255,7 +266,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
 }
 
 void takeLock(uint8_t ID){
-
+    
 }
 
 void giveLock(uint8_t ID){
