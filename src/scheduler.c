@@ -4,7 +4,7 @@
 #include "queue.h"
 #include "timers.h"
 
-const char* TAG = "SCHEDULER";
+const static char* TAG = "SCHEDULER";
 
 /* ---------- Config ---------- */
 
@@ -59,19 +59,54 @@ static void getNextTaskToRelease(void){
 }
 
 /* EDF: run the non-unready task with the earliest absolute deadline, preempting if needed. */
-static void getNextJob(void){
+static size_t taskSelectionHelper(bool startedOnly){
     size_t best = -1;
     for (size_t i = 0; i < taskCount; ++i){
-        if (taskArr[i].state == sUNREADY) continue;
+        task_t* t = &taskArr[i];
 
-        if (best == -1 || taskArr[i].absDeadline < taskArr[best].absDeadline)
-            best = i;
+        if (t->state == sUNREADY) continue;
+
+        if (!startedOnly || t->state != sRELEASED){
+            if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
+                best = i;
+        }
     }
+
+    return best;
+}
+
+static void getNextJob(void){
+    size_t best = taskSelectionHelper(false);
 
     if (best == -1 || best == curRunningTask) return;
 
     task_t* t = &taskArr[best];
     bool firstRun = (t->state == sRELEASED);
+    
+    // SRP
+    if (firstRun){
+        bool srpBlocked = false;
+    
+        taskENTER_CRITICAL();
+        if ((uint32_t)t->relDeadline >= stackPeek(&resGlobalCel))
+            srpBlocked = true;
+        taskEXIT_CRITICAL();
+    
+        if (srpBlocked){
+            LOG_DEBUG(TAG, "task %u is blocked by SRP", t->ID);
+
+            best = taskSelectionHelper(true);
+            if (best == -1){
+                LOG_ERROR(TAG, "lock is leaked or corrupted ceiling");
+                return;
+            }
+
+            if (best == curRunningTask) return;
+
+            t = &taskArr[best];
+            firstRun = false;
+        }
+    }
 
     if (curRunningTask != -1){
         task_t* old = &taskArr[curRunningTask];
@@ -191,6 +226,12 @@ bool schedulerStart(void){
         return false;
     }
 
+    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
+        resCelArr[i] = MIN_PREEMPTION_LEVEL;
+
+    stackInitialize(&resGlobalCel);
+    stackPush(&resGlobalCel, (uint32_t)MIN_PREEMPTION_LEVEL);
+
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
         LOG_ERROR(TAG, "failed to create scheduler task");
         vQueueDelete(eventQueueHandle);
@@ -198,13 +239,6 @@ bool schedulerStart(void){
 
         return false;
     }
-
-    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
-        resCelArr[i] = MIN_PREEMPTION_LEVEL;
-    }
-
-    stackInitialize(&resGlobalCel);
-    stackPush(&resGlobalCel, (uint32_t)MIN_PREEMPTION_LEVEL);
 
     LOG_DEBUG(TAG, "Scheduler Started!");
     started = true;
@@ -258,8 +292,8 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
     }
 
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
-        uint32_t ID = (resBitMask >> i) & 1;
-        resCelArr[ID] = min(resCelArr[ID], relDeadline);
+        if ((resBitMask >> i) & 1)
+            resCelArr[i] = min(resCelArr[i], (uint32_t)relDeadline);
     }
 
     ++taskCount;

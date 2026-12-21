@@ -1,7 +1,7 @@
 #include "stack.h"
 #include "logger.h"
 
-const char* TAG = "STACK";
+const static char* TAG = "STACK";
 
 void stackInitialize(stack_t* stack){
     stack->top = -1;
