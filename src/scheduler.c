@@ -1,5 +1,6 @@
 #include "scheduler.h"
 #include "logger.h"
+#include "stack.h"
 #include "queue.h"
 #include "timers.h"
 
@@ -10,7 +11,7 @@ const char* TAG = "SCHEDULER";
 #define MAX_TASK                10
 #define MAX_EVENT               10
 #define MAX_SHARED_RESOURCE     10
-#define MIN_PREEMPTION_LEVEL    0xFF
+#define MIN_PREEMPTION_LEVEL    UINT32_MAX
 #define SCHEDULER_STACK_DEPTH   4096
 #define SCHEDULER_PRIORITY      5
 #define TASK_STACK_DEPTH        1024
@@ -25,7 +26,7 @@ static task_t  taskArr[MAX_TASK];
 static uint8_t taskCount = 0;
 
 static uint32_t resCelArr[MAX_SHARED_RESOURCE];
-static uint32_t resGlobalCel = 0;
+static stack_t resGlobalCel;
 
 static size_t nextTaskToRelease = -1;
 static size_t curRunningTask    = -1;
@@ -146,6 +147,10 @@ static void schedulerTask(void* arg){
                 getNextTaskToRelease();
                 getNextJob();
                 break;
+            
+            case eRES_UNLOCKED:
+                getNextJob();
+                break;
         }
     }
 }
@@ -197,6 +202,9 @@ bool schedulerStart(void){
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
         resCelArr[i] = MIN_PREEMPTION_LEVEL;
     }
+
+    stackInitialize(&resGlobalCel);
+    stackPush(&resGlobalCel, (uint32_t)MIN_PREEMPTION_LEVEL);
 
     LOG_DEBUG(TAG, "Scheduler Started!");
     started = true;
@@ -250,7 +258,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
     }
 
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
-        uint32_t ID = (resBitMask >> i) && 0x00000001;
+        uint32_t ID = (resBitMask >> i) & 1;
         resCelArr[ID] = min(resCelArr[ID], relDeadline);
     }
 
@@ -266,9 +274,62 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
 }
 
 void takeLock(uint8_t ID){
-    
+    if (!started){
+        LOG_ERROR(TAG, "takeLock(%u) before scheduler started", ID);
+        return;
+    }
+
+    if (ID >= MAX_SHARED_RESOURCE){
+        LOG_WARN(TAG, "ID %u is out of resource ID range", ID);
+        return;
+    }
+
+    bool isPushed = false;
+
+    taskENTER_CRITICAL();
+    if (!stackIsFull(&resGlobalCel)){
+        stackPush(&resGlobalCel, min(stackPeek(&resGlobalCel), resCelArr[ID]));
+        isPushed = true;
+    }
+    taskEXIT_CRITICAL();
+
+    if (!isPushed){
+        LOG_ERROR(TAG, "resource %u failed to be locked", ID);
+        configASSERT(isPushed);
+        return;
+    }
+
+    LOG_DEBUG(TAG, "resource %u is locked", ID);
 }
 
 void giveLock(uint8_t ID){
+    if (!started){
+        LOG_ERROR(TAG, "giveLock(%u) before scheduler started", ID);
+        return;
+    }
 
+    if (ID >= MAX_SHARED_RESOURCE){
+        LOG_WARN(TAG, "ID %u is out of resource ID range", ID);
+        return;
+    }
+
+    bool isPopped = false;
+
+    taskENTER_CRITICAL();
+    if (stackSize(&resGlobalCel) > 1){
+        stackPop(&resGlobalCel);
+        isPopped = true;
+    }
+    taskEXIT_CRITICAL();
+
+    if (!isPopped){
+        LOG_ERROR(TAG, "resource %u was never locked", ID);
+        return;
+    }
+
+    event_t e = eRES_UNLOCKED;
+    if (xQueueSend(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE)
+        LOG_WARN(TAG, "event queue full, unlock event dropped");
+
+    LOG_DEBUG(TAG, "resource %u is unlocked", ID);
 }
