@@ -37,8 +37,9 @@ static TimerHandle_t timerHandle;
 
 /* ---------- Scheduling logic (scheduler task only) ---------- */
 
-/* Pick the unready task with the earliest release and arm the one-shot timer for it. */
+// Pick the unready task with the earliest release and arm the one-shot timer for it.
 static void getNextTaskToRelease(void){
+    // Get task by the earliest next release time
     size_t best = -1;
     for (size_t i = 0; i < taskCount; ++i){
         if (taskArr[i].state != sUNREADY) continue;
@@ -53,13 +54,14 @@ static void getNextTaskToRelease(void){
         return;
     }
 
+    // Re-arms the timer to wait until time to release next job
     TickType_t now = xTaskGetTickCount();
     TickType_t delay = (taskArr[best].nextRelease > now) ? taskArr[best].nextRelease - now : 1;
     xTimerChangePeriod(timerHandle, delay, 0);
 }
 
-/* EDF: run the non-unready task with the earliest absolute deadline, preempting if needed. */
-static size_t taskSelectionHelper(bool startedOnly){
+// EDF job selection
+static size_t edfJobSelect(bool startedOnly){
     size_t best = -1;
     for (size_t i = 0; i < taskCount; ++i){
         task_t* t = &taskArr[i];
@@ -76,26 +78,29 @@ static size_t taskSelectionHelper(bool startedOnly){
 }
 
 static void getNextJob(void){
-    size_t best = taskSelectionHelper(false);
+    // Get next edf job
+    size_t best = edfJobSelect(false);
 
     if (best == -1 || best == curRunningTask) return;
 
     task_t* t = &taskArr[best];
     bool firstRun = (t->state == sRELEASED);
     
-    // SRP
+    // SRP Gate
     if (firstRun){
         bool srpBlocked = false;
     
+        // Check if the newly released job have higher static preemption level than the globa ceiling
         taskENTER_CRITICAL();
         if ((uint32_t)t->relDeadline >= stackPeek(&resGlobalCel))
             srpBlocked = true;
         taskEXIT_CRITICAL();
     
+        // If srp blocked, get the next best job
         if (srpBlocked){
             LOG_DEBUG(TAG, "task %u is blocked by SRP", t->ID);
 
-            best = taskSelectionHelper(true);
+            best = edfJobSelect(true);
             if (best == -1){
                 LOG_ERROR(TAG, "lock is leaked or corrupted ceiling");
                 return;
@@ -108,6 +113,7 @@ static void getNextJob(void){
         }
     }
 
+    // Run the next selected job
     if (curRunningTask != -1){
         task_t* old = &taskArr[curRunningTask];
         LOG_DEBUG(TAG, "task %u preempted by task %u (deadline %lu < %lu)",
@@ -190,7 +196,7 @@ static void schedulerTask(void* arg){
     }
 }
 
-/* Wrapper that runs every user task: wait for release, run, report completion. */
+// Every task have its own FreeRTOS task
 static void taskTask(void* arg){
     task_t* t = (task_t*)arg;
 
@@ -203,6 +209,7 @@ static void taskTask(void* arg){
     }
 }
 
+// Release a new job everytime timer runs out
 static void timerCallback(TimerHandle_t xTimer){
     event_t e = eJOB_RELEASED;
     xQueueSend(eventQueueHandle, &e, 0);
@@ -213,12 +220,14 @@ static void timerCallback(TimerHandle_t xTimer){
 bool schedulerStart(void){
     if (started) return false;
 
+    // Create event queue
     eventQueueHandle = xQueueCreate(MAX_EVENT, sizeof(event_t));
     if (eventQueueHandle == NULL){
         LOG_ERROR(TAG, "failed to create event queue");
         return false;
     }
 
+    // Create timer
     timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, timerCallback);
     if (timerHandle == NULL){
         LOG_ERROR(TAG, "failed to create release timer");
@@ -226,12 +235,14 @@ bool schedulerStart(void){
         return false;
     }
 
+    // Initialize resCelArr
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
         resCelArr[i] = MIN_PREEMPTION_LEVEL;
 
     stackInitialize(&resGlobalCel);
     stackPush(&resGlobalCel, (uint32_t)MIN_PREEMPTION_LEVEL);
 
+    // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
         LOG_ERROR(TAG, "failed to create scheduler task");
         vQueueDelete(eventQueueHandle);
@@ -274,6 +285,7 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         return false;
     }
 
+    // Create the new task
     taskArr[taskCount] = (task_t){
         .ID = ID,
         .period = period,
@@ -285,12 +297,14 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         .state = sUNREADY
     };
 
+    // Create the task's rtos task
     char name[2] = {(char)('0' + ID), 0};
     if (xTaskCreate(taskTask, name, TASK_STACK_DEPTH, &taskArr[taskCount], TASK_DEFAULT_PRIORITY, &taskArr[taskCount].handle) != pdPASS){
         LOG_ERROR(TAG, "registerTask(%u) failed: xTaskCreate out of memory", ID);
         return false;
     }
 
+    // Update the share resource table 
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
         if ((resBitMask >> i) & 1)
             resCelArr[i] = min(resCelArr[i], (uint32_t)relDeadline);
