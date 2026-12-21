@@ -11,6 +11,7 @@ set(APP_SOURCES
     src/main.c
     src/scheduler.c
     src/logger.c
+    src/stack.c
 )
 
 # ---- FreeRTOS-Kernel configuration (must come before add_subdirectory) ----
