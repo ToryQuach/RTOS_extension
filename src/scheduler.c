@@ -68,18 +68,24 @@ static void getNextTaskToRelease(void){
           (unsigned long)xTaskGetTickCount());
 }
 
-// EDF job selection
-static int edfJobSelect(bool startedOnly){
+// SRP and EDF job selection
+static int srpAndEdfJobSelect(void){
     int best = -1;
+
+    taskENTER_CRITICAL();
+    uint32_t globalCeiling = stackPeek(&resGlobalCel);
+    taskEXIT_CRITICAL();
+    
     for (int i = 0; i < taskCount; ++i){
         task_t* t = &taskArr[i];
 
         if (t->state == sUNREADY) continue;
 
-        if (!startedOnly || t->state != sRELEASED){
-            if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
-                best = i;
-        }
+        // SRP gate
+        if (t->state == sRELEASED && t->relDeadline >= globalCeiling) continue;
+
+        if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
+            best = i;
     }
 
     return best;
@@ -87,40 +93,13 @@ static int edfJobSelect(bool startedOnly){
 
 static void getNextJob(void){
     // Get next edf job
-    int best = edfJobSelect(false);
+    int best = srpAndEdfJobSelect();
 
     if (best == -1 || best == curRunningTask) return;
 
     task_t* t = &taskArr[best];
     bool firstRun = (t->state == sRELEASED);
     
-    // SRP Gate
-    if (firstRun){
-        bool srpBlocked = false;
-    
-        // Check if the newly released job have higher static preemption level than the globa ceiling
-        taskENTER_CRITICAL();
-        if ((uint32_t)t->relDeadline >= stackPeek(&resGlobalCel))
-            srpBlocked = true;
-        taskEXIT_CRITICAL();
-    
-        // If srp blocked, get the next best job
-        if (srpBlocked){
-            LOG_DEBUG(TAG, "task %u is blocked by SRP", t->ID);
-
-            best = edfJobSelect(true);
-            if (best == -1){
-                LOG_ERROR(TAG, "lock is leaked or corrupted ceiling");
-                return;
-            }
-
-            if (best == curRunningTask) return;
-
-            t = &taskArr[best];
-            firstRun = false;
-        }
-    }
-
     // Run the next selected job
     if (curRunningTask != -1){
         task_t* old = &taskArr[curRunningTask];
