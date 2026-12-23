@@ -13,12 +13,14 @@ static const char* TAG = "SCHEDULER";
 #define MAX_SHARED_RESOURCE     10
 #define MIN_PREEMPTION_LEVEL    UINT32_MAX
 #define SCHEDULER_STACK_DEPTH   4096
-#define CBS_STACK_DEPTH         4096
+#define SERVER_STACK_DEPTH      4096
 #define TASK_STACK_DEPTH        1024
 #define SCHEDULER_PRIORITY      5
-#define CBS_PRIORITY            7
 #define TASK_DEFAULT_PRIORITY   3
 #define TIMER_DEFAULT_PERIOD    5
+#define SERVER_TASK_ID          0
+#define SERVER_MAX_BUDGET       2
+#define SERVER_PERIOD           10
 
 #ifndef min
 #define min(a, b) (((a) < (b)) ? (a) : (b))
@@ -44,9 +46,8 @@ static TimerHandle_t timerHandle;
 
 // Constant Bandwitdh Server
 static uint32_t serverNextDeadline = 0;
-static uint32_t serverCurBudge     = 0;
+static uint32_t serverCurBudget     = 0;
 static uint32_t serverPendingJob   = 0;
-static uint32_t serverCurPeriod    = 0;
 
 static QueueHandle_t serverJobQueueHandle;
 static TaskHandle_t  serverTaskHandle;
@@ -122,13 +123,6 @@ static int srpAndEdfJobSelect(void){
             best = i;
     }
 
-    // // preserve current running task if no better candidate
-    // if (curRunningTask != -1){
-    //     task_t* running = &taskArr[curRunningTask];
-    //     if (best == -1 || running->absDeadline < taskArr[best].absDeadline)
-    //         best = curRunningTask;
-    // }
-
     return best;
 }
 
@@ -183,6 +177,23 @@ static void onJobComplete(void){
     curRunningTask = -1;
 }
 
+static void onAperiodicArrived(void){
+    portENTER_CRITICAL();
+    ++serverPendingJob;
+
+    task_t* s = &taskArr[0];
+    job_t j;
+    xQueuePeek(serverPendingJob, &j, portMAX_DELAY);
+    
+    s->nextRelease  = j.arrivalTime;
+    
+    if (serverPendingJob == 1){ // Server is idle
+        s->absDeadline  = s->nextRelease + s->period;
+        serverCurBudget = SERVER_MAX_BUDGET;
+    }
+    portEXIT_CRITICAL();
+}
+
 /* ---------- FreeRTOS entry points ---------- */
 
 static void schedulerTask(void* arg){
@@ -222,6 +233,10 @@ static void schedulerTask(void* arg){
             case eRES_UNLOCKED:
                 getNextJob();
                 break;
+
+            case eAPERIODIC_ARRIVED:
+                onAperiodicArrived();
+                break;
         }
     }
 }
@@ -239,8 +254,19 @@ static void taskTask(void* arg){
     }
 }
 
-static void cbsTask(void* args){
+static void serverTask(void* args){
     (void)args;
+
+    job_t j;
+    while (true){
+
+
+        if (xQueueReceive(serverJobQueueHandle, &j, portMAX_DELAY) != pdTRUE) continue;
+
+        if (serverPendingJob == 1){
+
+        }
+    }
 }
 
 // Release a new job everytime timer runs out
@@ -290,15 +316,16 @@ bool schedulerStart(void){
         return false;
     }
 
-    if (xTaskCreate(cbsTask, "CBS Task", CBS_STACK_DEPTH, NULL, CBS_PRIORITY, &serverTaskHandle) != pdPASS){
-        LOG_ERROR(TAG, "failed to create CBS task");
-        schedulerStop();
-        return false;
-    }
-
+    
     // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
         LOG_ERROR(TAG, "failed to create scheduler task");
+        schedulerStop();
+        return false;
+    }
+    
+    if (registerTask(SERVER_TASK_ID, SERVER_PERIOD, 0, 0, serverTask, 0x00000000) == false){
+        LOG_ERROR(TAG, "failed to create server task");
         schedulerStop();
         return false;
     }
@@ -341,9 +368,8 @@ void schedulerStop(void){
     curRunningTask = nextTaskToRelease = -1;
     
     serverNextDeadline = 0;
-    serverCurBudge     = 0;
+    serverCurBudget    = 0;
     serverPendingJob   = 0;
-    serverCurPeriod    = 0;
 
     started = false;
 
@@ -386,9 +412,10 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
         if ((resBitMask >> i) & 1)
             resArr[i].ceiling = min(resArr[i].ceiling, (uint32_t)relDeadline);
     }
+    
+    ++taskCount;
     taskEXIT_CRITICAL();
 
-    ++taskCount;
 
     event_t e = eTASK_REGISTERED;
     if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
@@ -407,6 +434,12 @@ bool registerJob(vFunc_t func){
         .func = func
     };
     xQueueSend(serverJobQueueHandle, &job, 10);
+
+    event_t e = eAPERIODIC_ARRIVED;
+    if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
+        LOG_WARN(TAG, "event queeu full, registration event dropped for task %u", SERVER_TASK_ID);
+
+    LOG_DEBUG(TAG, "registered job");
     return true;
 }
 

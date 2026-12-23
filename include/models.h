@@ -11,7 +11,10 @@ typedef enum{
     eTASK_REGISTERED,
     eJOB_RELEASED,
     eJOB_COMPLETED,
-    eRES_UNLOCKED
+    eRES_UNLOCKED,
+    eAPERIODIC_ARRIVED,
+    eAPERIODIC_COMPLETED,
+    eBUDGET_CHARGED
 } event_t;
 
 typedef enum{
