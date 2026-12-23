@@ -8,6 +8,7 @@ static const char* TAG = "SCHEDULER";
 /* ---------- Config ---------- */
 
 #define MAX_TASK                10
+#define MAX_JOB                 10
 #define MAX_EVENT               10
 #define MAX_SHARED_RESOURCE     10
 #define MIN_PREEMPTION_LEVEL    UINT32_MAX
@@ -46,6 +47,7 @@ static uint32_t serverPendingJob   = 0;
 static uint32_t serverCurPeriod    = 0;
 
 static QueueHandle_t serverJobQueueHandle;
+static TaskHandle_t  serverTaskHandle;
 
 /* ---------- Scheduling logic (scheduler task only) ---------- */
 
@@ -254,6 +256,7 @@ bool schedulerStart(void){
     // Create event queue
     eventQueueHandle = xQueueCreate(MAX_EVENT, sizeof(event_t));
     if (eventQueueHandle == NULL){
+        schedulerStop();
         LOG_ERROR(TAG, "failed to create event queue");
         return false;
     }
@@ -261,8 +264,15 @@ bool schedulerStart(void){
     // Create timer
     timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, timerCallback);
     if (timerHandle == NULL){
+        schedulerStop();
         LOG_ERROR(TAG, "failed to create release timer");
-        vQueueDelete(eventQueueHandle);
+        return false;
+    }
+    // Create server job queue
+    serverJobQueueHandle = xQueueCreate(MAX_JOB, sizeof(job_t));
+    if (serverJobQueueHandle == NULL){
+        schedulerStop();
+        LOG_ERROR(TAG, "failed to create server job queue");
         return false;
     }
 
@@ -277,10 +287,8 @@ bool schedulerStart(void){
 
     // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
+        schedulerStop();
         LOG_ERROR(TAG, "failed to create scheduler task");
-        vQueueDelete(eventQueueHandle);
-        xTimerDelete(timerHandle, portMAX_DELAY);
-
         return false;
     }
 
@@ -290,18 +298,42 @@ bool schedulerStart(void){
 }
 
 void schedulerStop(void){
-    if (!started) return;
+    // if (!started) return;
 
-    xTimerDelete(timerHandle, portMAX_DELAY);   /* first: no more events */
+    if (timerHandle != NULL){
+        xTimerDelete(timerHandle, portMAX_DELAY);
+        timerHandle = NULL;
+    }
 
     for (int i = 0; i < taskCount; ++i)
-        vTaskDelete(taskArr[i].handle);
+        if (taskArr[i].handle != NULL){
+            vTaskDelete(taskArr[i].handle);
+            taskArr[i].handle = NULL;
+        }
 
-    vTaskDelete(schedulerHandle);
-    vQueueDelete(eventQueueHandle);
+    if (schedulerHandle != NULL){
+        vTaskDelete(schedulerHandle);
+        schedulerHandle = NULL;
+    }
+
+    if (serverJobQueueHandle != NULL){
+        vQueueDelete(serverJobQueueHandle);
+        serverJobQueueHandle = NULL;
+    };
+
+    if (eventQueueHandle != NULL){
+        vQueueDelete(eventQueueHandle);
+        eventQueueHandle = NULL; 
+    }
 
     taskCount = 0;
     curRunningTask = nextTaskToRelease = -1;
+    
+    serverNextDeadline = 0;
+    serverCurBudge     = 0;
+    serverPendingJob   = 0;
+    serverCurPeriod    = 0;
+
     started = false;
 
     LOG_DEBUG(TAG, "Scheduler stopped!");
