@@ -205,6 +205,10 @@ static void onAperiodicCompleted(void){
     portEXIT_CRITICAL();
 }
 
+static void onServerBudgetCharged(void){
+
+}
+
 /* ---------- FreeRTOS entry points ---------- */
 
 static void schedulerTask(void* arg){
@@ -254,6 +258,7 @@ static void schedulerTask(void* arg){
                 break;
 
             case eBUDGET_CHARGED:
+                onServerBudgetCharged();
                 break;
         }
     }
@@ -335,7 +340,6 @@ bool schedulerStart(void){
         return false;
     }
 
-    
     // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
         LOG_ERROR(TAG, "failed to create scheduler task");
@@ -343,23 +347,24 @@ bool schedulerStart(void){
         return false;
     }
 
+    started = true;
+    
     // Register server task as the first task
     if (registerTask(SERVER_TASK_ID, SERVER_PERIOD, 0, 0, serverTask, 0x00000000) == false){
         LOG_ERROR(TAG, "failed to create server task");
         schedulerStop();
         return false;
     }
-
+    
     // Create server charging timer
     serverTimerHandle = xTimerCreate("Server Timer", SERVER_PERIOD, pdFALSE, (void*)1, serverTimerCallback);
-    if (timerHandle == NULL){
+    if (serverTimerHandle == NULL){
         LOG_ERROR(TAG, "failed to create server timer");
         schedulerStop();
         return false;
     }
-
+    
     LOG_DEBUG(TAG, "Scheduler Started!");
-    started = true;
     return true;
 }
 
@@ -369,6 +374,11 @@ void schedulerStop(void){
     if (timerHandle != NULL){
         xTimerDelete(timerHandle, portMAX_DELAY);
         timerHandle = NULL;
+    }
+
+    if (serverTimerHandle != NULL){
+        xTimerDelete(serverTimerHandle, portMAX_DELAY);
+        serverTimerHandle = NULL;
     }
 
     for (int i = 0; i < taskCount; ++i)
