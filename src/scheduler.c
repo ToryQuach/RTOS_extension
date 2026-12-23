@@ -50,6 +50,7 @@ static uint32_t serverCurBudget     = 0;
 static uint32_t serverPendingJob   = 0;
 
 static QueueHandle_t serverJobQueueHandle;
+static TimerHandle_t serverTimerHandle;
 
 /* ---------- Scheduling logic (scheduler task only) ---------- */
 
@@ -57,7 +58,7 @@ static QueueHandle_t serverJobQueueHandle;
 static void getNextTaskToRelease(void){
     // Get task by the earliest next release time
     int best = -1;
-    for (int i = 0; i < taskCount; ++i){
+    for (int i = 1; i < taskCount; ++i){ // Start at 1 since the 0th position is for CBS task
         if (taskArr[i].state != sUNREADY) continue;
 
         if (best == -1 || taskArr[i].nextRelease < taskArr[best].nextRelease)
@@ -251,6 +252,9 @@ static void schedulerTask(void* arg){
             case eAPERIODIC_COMPLETED:
                 onAperiodicCompleted();
                 break;
+
+            case eBUDGET_CHARGED:
+                break;
         }
     }
 }
@@ -274,14 +278,25 @@ static void serverTask(void){
 }
 
 // Release a new job everytime timer runs out
-static void timerCallback(TimerHandle_t xTimer){
+static void releaseTimerCallback(TimerHandle_t xTimer){
     (void)xTimer;
 
     LOG_DEBUG(TAG, "Release timer fired");
+    
     event_t e = eJOB_RELEASED;
-
     if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
         LOG_ERROR(TAG, "Failed to send release event");
+}
+
+// Charge the server budget when timer runs out
+static void serverTimerCallback(TimerHandle_t xTimer){
+    (void)xTimer;
+
+    LOG_DEBUG(TAG, "Server timer fired");
+
+    event_t e = eBUDGET_CHARGED;
+    if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
+        LOG_ERROR(TAG, "Failed to send budget charged event");
 }
 
 /* ---------- Public API ---------- */
@@ -298,7 +313,7 @@ bool schedulerStart(void){
     }
 
     // Create timer
-    timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, timerCallback);
+    timerHandle = xTimerCreate("Task Release Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, releaseTimerCallback);
     if (timerHandle == NULL){
         LOG_ERROR(TAG, "failed to create release timer");
         schedulerStop();
@@ -327,9 +342,18 @@ bool schedulerStart(void){
         schedulerStop();
         return false;
     }
-    
+
+    // Register server task as the first task
     if (registerTask(SERVER_TASK_ID, SERVER_PERIOD, 0, 0, serverTask, 0x00000000) == false){
         LOG_ERROR(TAG, "failed to create server task");
+        schedulerStop();
+        return false;
+    }
+
+    // Create server charging timer
+    serverTimerHandle = xTimerCreate("Server Timer", SERVER_PERIOD, pdFALSE, (void*)1, serverTimerCallback);
+    if (timerHandle == NULL){
+        LOG_ERROR(TAG, "failed to create server timer");
         schedulerStop();
         return false;
     }
