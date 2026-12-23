@@ -178,31 +178,15 @@ static void onJobComplete(void){
 }
 
 static void onAperiodicArrived(void){
-    portENTER_CRITICAL();
-    ++serverPendingJob;
+    if (serverPendingJob++ > 0) return;
 
     task_t* s = &taskArr[0];
-    job_t j;
-    xQueuePeek(serverJobQueueHandle, &j, portMAX_DELAY);
-    
-    s->nextRelease  = j.arrivalTime;
-    
-    if (serverPendingJob == 1){ // Server is idle
-        s->absDeadline  = s->nextRelease + s->period;
+    TickType_t now = xTaskGetTickCount();
+    if (s->absDeadline <= now || serverCurBudget * SERVER_PERIOD >= (s->absDeadline - now) * SERVER_MAX_BUDGET){
+        s->absDeadline = now + SERVER_PERIOD;
         serverCurBudget = SERVER_MAX_BUDGET;
-        s->state = sRELEASED;
     }
-    portEXIT_CRITICAL();
-}
-
-static void onAperiodicCompleted(void){
-    portENTER_CRITICAL();
-    --serverPendingJob;
-    
-    task_t* s = &taskArr[0];
-    if (serverPendingJob <= 0)
-        s->state = sUNREADY;
-    portEXIT_CRITICAL();
+    s->state = sRELEASED;
 }
 
 static void onServerBudgetCharged(void){
@@ -253,10 +237,6 @@ static void schedulerTask(void* arg){
                 onAperiodicArrived();
                 break;
             
-            case eAPERIODIC_COMPLETED:
-                onAperiodicCompleted();
-                break;
-
             case eBUDGET_CHARGED:
                 onServerBudgetCharged();
                 break;
