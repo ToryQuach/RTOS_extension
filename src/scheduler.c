@@ -25,6 +25,7 @@ static const char* TAG = "SCHEDULER";
 
 static bool started = false;
 
+// Earliest Deadline First and Stack Resource Policy
 static task_t  taskArr[MAX_TASK];
 static int taskCount = 0;
 
@@ -37,6 +38,14 @@ static int curRunningTask    = -1;
 static TaskHandle_t  schedulerHandle;
 static QueueHandle_t eventQueueHandle;
 static TimerHandle_t timerHandle;
+
+// Constant Bandwitdh Server
+static uint32_t serverNextDeadline = 0;
+static uint32_t serverCurBudge     = 0;
+static uint32_t serverPendingJob   = 0;
+static uint32_t serverCurPeriod    = 0;
+
+static QueueHandle_t serverJobQueueHandle;
 
 /* ---------- Scheduling logic (scheduler task only) ---------- */
 

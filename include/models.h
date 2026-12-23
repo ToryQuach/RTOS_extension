@@ -36,6 +36,12 @@ typedef struct{
 } task_t;
 
 typedef struct{
+    TickType_t arrivalTime;
+
+    taskFunc func;
+} job_t;
+
+typedef struct{
     bool locked;
     uint32_t ceiling;
     TaskHandle_t owner;
