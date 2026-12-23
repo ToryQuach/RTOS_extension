@@ -13,7 +13,6 @@ typedef enum{
     eJOB_COMPLETED,
     eRES_UNLOCKED,
     eAPERIODIC_ARRIVED,
-    eAPERIODIC_COMPLETED,
     eBUDGET_CHARGED
 } event_t;
 

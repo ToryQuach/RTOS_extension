@@ -48,6 +48,7 @@ static TimerHandle_t timerHandle;
 static uint32_t serverNextDeadline = 0;
 static uint32_t serverCurBudget     = 0;
 static uint32_t serverPendingJob   = 0;
+static TickType_t since = 0;
 
 static QueueHandle_t serverJobQueueHandle;
 static TimerHandle_t serverTimerHandle;
@@ -196,8 +197,28 @@ static void onAperiodicArrived(void){
     s->state = sRELEASED;
 }
 
-static void onServerBudgetCharged(void){
+static void chargeBudget(void){
+    TickType_t now = xTaskGetTickCount();
 
+    // Remove all of the used budget at once instead of remove it every tick
+    if (curRunningTask == 0)
+        serverCurBudget -= min(serverCurBudget, now - since); 
+
+    // Reset server budget if reaches 0
+    if (serverCurBudget == 0){ 
+        serverCurBudget = SERVER_MAX_BUDGET;
+        taskArr[0].absDeadline += SERVER_PERIOD;
+    }
+} 
+
+static void armBudgetTimer(void){
+    since = xTaskGetTickCount();
+    
+    // Re-arm timer to charge budget at the end of its job
+    if (curRunningTask == 0)
+        xTimerChangePeriod(serverTimerHandle, serverCurBudget, 0);
+    else
+        xTimerStop(serverTimerHandle, 0);
 }
 
 /* ---------- FreeRTOS entry points ---------- */
@@ -210,6 +231,7 @@ static void schedulerTask(void* arg){
     {
         if (xQueueReceive(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE) continue;
 
+        chargeBudget();
         switch(e){
             case eTASK_REGISTERED:
                 getNextTaskToRelease();
@@ -242,10 +264,12 @@ static void schedulerTask(void* arg){
 
             case eAPERIODIC_ARRIVED:
                 onAperiodicArrived();
+                getNextJob();
                 break;
             
             case eBUDGET_CHARGED:
-                onServerBudgetCharged();
+                armBudgetTimer();
+                getNextJob();
                 break;
         }
     }
