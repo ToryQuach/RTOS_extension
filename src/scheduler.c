@@ -279,7 +279,9 @@ static void taskTask(void* arg){
 
 // Server Task
 static void serverTask(void){
-
+    job_t j;
+    if (xQueueReceive(serverJobQueueHandle, &j, 0) == pdTRUE)
+        j.func();
 }
 
 // Release a new job everytime timer runs out
