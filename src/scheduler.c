@@ -50,7 +50,6 @@ static uint32_t serverCurBudget     = 0;
 static uint32_t serverPendingJob   = 0;
 
 static QueueHandle_t serverJobQueueHandle;
-static TaskHandle_t  serverTaskHandle;
 
 /* ---------- Scheduling logic (scheduler task only) ---------- */
 
@@ -183,14 +182,25 @@ static void onAperiodicArrived(void){
 
     task_t* s = &taskArr[0];
     job_t j;
-    xQueuePeek(serverPendingJob, &j, portMAX_DELAY);
+    xQueuePeek(serverJobQueueHandle, &j, portMAX_DELAY);
     
     s->nextRelease  = j.arrivalTime;
     
     if (serverPendingJob == 1){ // Server is idle
         s->absDeadline  = s->nextRelease + s->period;
         serverCurBudget = SERVER_MAX_BUDGET;
+        s->state = sRELEASED;
     }
+    portEXIT_CRITICAL();
+}
+
+static void onAperiodicCompleted(void){
+    portENTER_CRITICAL();
+    --serverPendingJob;
+    
+    task_t* s = &taskArr[0];
+    if (serverPendingJob <= 0)
+        s->state = sUNREADY;
     portEXIT_CRITICAL();
 }
 
@@ -237,6 +247,10 @@ static void schedulerTask(void* arg){
             case eAPERIODIC_ARRIVED:
                 onAperiodicArrived();
                 break;
+            
+            case eAPERIODIC_COMPLETED:
+                onAperiodicCompleted();
+                break;
         }
     }
 }
@@ -254,19 +268,9 @@ static void taskTask(void* arg){
     }
 }
 
-static void serverTask(void* args){
-    (void)args;
+// Server Task
+static void serverTask(void){
 
-    job_t j;
-    while (true){
-
-
-        if (xQueueReceive(serverJobQueueHandle, &j, portMAX_DELAY) != pdTRUE) continue;
-
-        if (serverPendingJob == 1){
-
-        }
-    }
 }
 
 // Release a new job everytime timer runs out
