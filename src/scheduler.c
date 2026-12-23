@@ -170,6 +170,13 @@ static void onJobComplete(void){
         LOG_DEBUG(TAG, "task %u completed (slack %lu)",
                   t->ID, (unsigned long)(t->absDeadline - now));
 
+    // check if server task
+    if (curRunningTask == 0){
+        --serverPendingJob;
+        t->state = (serverPendingJob > 0) ? sRELEASED : sUNREADY;
+        return;
+    }
+
     t->nextRelease += t->period;
     t->absDeadline += t->period;
     t->state = sUNREADY;
