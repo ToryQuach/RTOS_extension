@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-typedef void (*taskFunc)(void);
+typedef void (*vFunc_t)(void);
 
 typedef enum{
     eTASK_REGISTERED,
@@ -28,7 +28,7 @@ typedef struct{
     TickType_t relDeadline;
     TickType_t nextRelease;
     
-    taskFunc func;
+    vFunc_t func;
     TaskHandle_t handle;
     TickType_t absDeadline;
 
@@ -38,7 +38,7 @@ typedef struct{
 typedef struct{
     TickType_t arrivalTime;
 
-    taskFunc func;
+    vFunc_t func;
 } job_t;
 
 typedef struct{

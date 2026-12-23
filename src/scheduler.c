@@ -13,8 +13,10 @@ static const char* TAG = "SCHEDULER";
 #define MAX_SHARED_RESOURCE     10
 #define MIN_PREEMPTION_LEVEL    UINT32_MAX
 #define SCHEDULER_STACK_DEPTH   4096
-#define SCHEDULER_PRIORITY      5
+#define CBS_STACK_DEPTH         4096
 #define TASK_STACK_DEPTH        1024
+#define SCHEDULER_PRIORITY      5
+#define CBS_PRIORITY            7
 #define TASK_DEFAULT_PRIORITY   3
 #define TIMER_DEFAULT_PERIOD    5
 
@@ -237,6 +239,10 @@ static void taskTask(void* arg){
     }
 }
 
+static void cbsTask(void* args){
+    (void)args;
+}
+
 // Release a new job everytime timer runs out
 static void timerCallback(TimerHandle_t xTimer){
     (void)xTimer;
@@ -256,39 +262,44 @@ bool schedulerStart(void){
     // Create event queue
     eventQueueHandle = xQueueCreate(MAX_EVENT, sizeof(event_t));
     if (eventQueueHandle == NULL){
-        schedulerStop();
         LOG_ERROR(TAG, "failed to create event queue");
+        schedulerStop();
         return false;
     }
 
     // Create timer
     timerHandle = xTimerCreate("Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, timerCallback);
     if (timerHandle == NULL){
-        schedulerStop();
         LOG_ERROR(TAG, "failed to create release timer");
-        return false;
-    }
-    // Create server job queue
-    serverJobQueueHandle = xQueueCreate(MAX_JOB, sizeof(job_t));
-    if (serverJobQueueHandle == NULL){
         schedulerStop();
-        LOG_ERROR(TAG, "failed to create server job queue");
         return false;
     }
-
-    // Initialize resArr
+    // Initialize for SRP
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
         resArr[i].locked  = false;
         resArr[i].ceiling = MIN_PREEMPTION_LEVEL;
         resArr[i].owner   = NULL;
     }
-
     globalCeiling = MIN_PREEMPTION_LEVEL;
+
+    // Create server job queue
+    serverJobQueueHandle = xQueueCreate(MAX_JOB, sizeof(job_t));
+    if (serverJobQueueHandle == NULL){
+        LOG_ERROR(TAG, "failed to create server job queue");
+        schedulerStop();
+        return false;
+    }
+
+    if (xTaskCreate(cbsTask, "CBS Task", CBS_STACK_DEPTH, NULL, CBS_PRIORITY, &serverTaskHandle) != pdPASS){
+        LOG_ERROR(TAG, "failed to create CBS task");
+        schedulerStop();
+        return false;
+    }
 
     // Create scheduler task
     if (xTaskCreate(schedulerTask, "Scheduler Task", SCHEDULER_STACK_DEPTH, NULL, SCHEDULER_PRIORITY, &schedulerHandle) != pdPASS){
-        schedulerStop();
         LOG_ERROR(TAG, "failed to create scheduler task");
+        schedulerStop();
         return false;
     }
 
@@ -339,7 +350,7 @@ void schedulerStop(void){
     LOG_DEBUG(TAG, "Scheduler stopped!");
 }
 
-bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, taskFunc func, uint32_t resBitMask){
+bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, vFunc_t func, uint32_t resBitMask){
     if (!started){
         LOG_ERROR(TAG, "registerTask(%u) before scheduler started", ID);
         return false;
@@ -385,6 +396,17 @@ bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickTyp
 
     LOG_DEBUG(TAG, "registered task %u (period=%lu, deadline=%lu, offset=%lu)",
               ID, (unsigned long)period, (unsigned long)relDeadline, (unsigned long)offset);
+    return true;
+}
+
+bool registerJob(vFunc_t func){
+    if (func == NULL || serverPendingJob >= MAX_JOB) return false;
+
+    job_t job = {
+        .arrivalTime = xTaskGetTickCount(),
+        .func = func
+    };
+    xQueueSend(serverJobQueueHandle, &job, 10);
     return true;
 }
 
