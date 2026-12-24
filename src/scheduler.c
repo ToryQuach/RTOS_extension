@@ -9,11 +9,10 @@ static const char* TAG = "SCHEDULER";
 
 #define MAX_TASK                10
 #define MAX_JOB                 10
-#define MAX_EVENT               10
+#define MAX_EVENT               32
 #define MAX_SHARED_RESOURCE     10
 #define MIN_PREEMPTION_LEVEL    UINT32_MAX
 #define SCHEDULER_STACK_DEPTH   4096
-#define SERVER_STACK_DEPTH      4096
 #define TASK_STACK_DEPTH        1024
 #define SCHEDULER_PRIORITY      5
 #define TASK_DEFAULT_PRIORITY   3
