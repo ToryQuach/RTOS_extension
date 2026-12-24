@@ -94,14 +94,6 @@ static uint32_t updateSystemCeiling(void){
     return c;        
 }
 
-// Check if task owns the locked resource
-static bool taskOwnsLockedResource(task_t* t){
-    for (int i = 0; i < MAX_SHARED_RESOURCE; ++i)
-        if (resArr[i].locked && resArr[i].owner == t->handle)
-            return true;
-    return false;
-}
-
 // SRP and EDF job selection
 static int srpAndEdfJobSelect(void){
     int best = -1;
@@ -118,7 +110,7 @@ static int srpAndEdfJobSelect(void){
         if (t->state == sUNREADY) continue;
 
         // SRP gate
-        if (t->relDeadline >= globalCeiling && !taskOwnsLockedResource(t)) continue;
+        if (t->state == sRELEASED && t->relDeadline >= globalCeiling ) continue;
 
         if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
             best = i;
@@ -175,13 +167,11 @@ static void onJobComplete(void){
     if (curRunningTask == 0){
         --serverPendingJob;
         t->state = (serverPendingJob > 0) ? sRELEASED : sUNREADY;
-        return;
+    } else {
+        t->nextRelease += t->period;
+        t->absDeadline += t->period;
+        t->state = sUNREADY;
     }
-
-    t->nextRelease += t->period;
-    t->absDeadline += t->period;
-    t->state = sUNREADY;
-
     curRunningTask = -1;
 }
 
@@ -232,6 +222,7 @@ static void schedulerTask(void* arg){
         if (xQueueReceive(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE) continue;
 
         chargeBudget();
+
         switch(e){
             case eTASK_REGISTERED:
                 getNextTaskToRelease();
@@ -268,11 +259,12 @@ static void schedulerTask(void* arg){
                 break;
             
             case eBUDGET_CHARGED:
-                armBudgetTimer();
                 getNextJob();
                 break;
+            }
+ 
+        armBudgetTimer();
         }
-    }
 }
 
 // Every task have its own FreeRTOS task
@@ -321,7 +313,7 @@ static void serverTimerCallback(TimerHandle_t xTimer){
 
 bool schedulerStart(void){
     if (started) return false;
-
+    
     // Create event queue
     eventQueueHandle = xQueueCreate(MAX_EVENT, sizeof(event_t));
     if (eventQueueHandle == NULL){
@@ -329,7 +321,7 @@ bool schedulerStart(void){
         schedulerStop();
         return false;
     }
-
+    
     // Create timer
     timerHandle = xTimerCreate("Task Release Timer", TIMER_DEFAULT_PERIOD, pdFALSE, (void*)0, releaseTimerCallback);
     if (timerHandle == NULL){
@@ -337,6 +329,15 @@ bool schedulerStart(void){
         schedulerStop();
         return false;
     }
+    
+    // Create server charging timer
+    serverTimerHandle = xTimerCreate("Server Timer", SERVER_PERIOD, pdFALSE, (void*)1, serverTimerCallback);
+    if (serverTimerHandle == NULL){
+        LOG_ERROR(TAG, "failed to create server timer");
+        schedulerStop();
+        return false;
+    }
+    
     // Initialize for SRP
     for (int i = 0; i < MAX_SHARED_RESOURCE; ++i){
         resArr[i].locked  = false;
@@ -363,19 +364,12 @@ bool schedulerStart(void){
     started = true;
     
     // Register server task as the first task
-    if (registerTask(SERVER_TASK_ID, SERVER_PERIOD, 0, 0, serverTask, 0x00000000) == false){
+    if (registerTask(SERVER_TASK_ID, SERVER_PERIOD, SERVER_PERIOD, 0, serverTask, 0x00000000) == false){
         LOG_ERROR(TAG, "failed to create server task");
         schedulerStop();
         return false;
     }
     
-    // Create server charging timer
-    serverTimerHandle = xTimerCreate("Server Timer", SERVER_PERIOD, pdFALSE, (void*)1, serverTimerCallback);
-    if (serverTimerHandle == NULL){
-        LOG_ERROR(TAG, "failed to create server timer");
-        schedulerStop();
-        return false;
-    }
     
     LOG_DEBUG(TAG, "Scheduler Started!");
     return true;
@@ -484,10 +478,12 @@ bool registerJob(vFunc_t func){
         .arrivalTime = xTaskGetTickCount(),
         .func = func
     };
-    xQueueSend(serverJobQueueHandle, &job, 10);
+    
+    if (xQueueSend(serverJobQueueHandle, &job, 10) != pdPASS)
+        return false;
 
     event_t e = eAPERIODIC_ARRIVED;
-    if (xQueueSend(eventQueueHandle, &e, 0) != pdTRUE)
+    if (xQueueSend(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE)
         LOG_WARN(TAG, "event queeu full, registration event dropped for task %u", SERVER_TASK_ID);
 
     LOG_DEBUG(TAG, "registered job");
@@ -497,11 +493,13 @@ bool registerJob(vFunc_t func){
 void takeLock(uint32_t ID){
     taskENTER_CRITICAL();
     if (!started){
+        taskEXIT_CRITICAL();
         LOG_ERROR(TAG, "takeLock(%u) before scheduler started", ID);
         return;
     }
 
     if (ID >= MAX_SHARED_RESOURCE){
+        taskEXIT_CRITICAL();
         LOG_WARN(TAG, "ID %u is out of resource ID range", ID);
         return;
     }
@@ -519,7 +517,6 @@ void takeLock(uint32_t ID){
 
     updateSystemCeiling();
 
-    
     LOG_DEBUG(TAG, "resource %u is locked", ID);
     taskEXIT_CRITICAL();
 }
@@ -527,20 +524,20 @@ void takeLock(uint32_t ID){
 void giveLock(uint32_t ID){
     taskENTER_CRITICAL();
     if (!started){
+        taskEXIT_CRITICAL();
         LOG_ERROR(TAG, "giveLock(%u) before scheduler started", ID);
         return;
     }
 
     if (ID >= MAX_SHARED_RESOURCE){
+        taskEXIT_CRITICAL();
         LOG_WARN(TAG, "ID %u is out of resource ID range", ID);
         return;
     }
-
-
     
-    if (!resArr[ID].locked){
+    if (!resArr[ID].locked || resArr[ID].owner != xTaskGetCurrentTaskHandle()){
         taskEXIT_CRITICAL();
-        LOG_ERROR(TAG, "resource %u was never locked", ID);
+        LOG_ERROR(TAG, "resource %u is not held by caller", ID);
         return;
     }
 
@@ -548,12 +545,11 @@ void giveLock(uint32_t ID){
     resArr[ID].owner = NULL;
 
     updateSystemCeiling();
+    taskEXIT_CRITICAL();
     
     LOG_DEBUG(TAG, "resource %u is unlocked", ID);
     
     event_t e = eRES_UNLOCKED;
     if (xQueueSend(eventQueueHandle, &e, portMAX_DELAY) != pdTRUE)
-    LOG_WARN(TAG, "event queue full, unlock event dropped");
-    
-    taskEXIT_CRITICAL();
+        LOG_WARN(TAG, "event queue full, unlock event dropped");
 }
