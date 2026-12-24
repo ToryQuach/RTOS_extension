@@ -7,19 +7,27 @@ static const char* TAG = "SCHEDULER";
 
 /* ---------- Config ---------- */
 
+// Table and queue sizes
 #define MAX_TASK                10
 #define MAX_JOB                 10
 #define MAX_EVENT               32
 #define MAX_SHARED_RESOURCE     10
-#define MIN_PREEMPTION_LEVEL    UINT32_MAX
+
+// FreeRTOS tasks
 #define SCHEDULER_STACK_DEPTH   4096
 #define TASK_STACK_DEPTH        1024
 #define SCHEDULER_PRIORITY      5
 #define TASK_DEFAULT_PRIORITY   3
 #define TIMER_DEFAULT_PERIOD    5
+
+// Constant Bandwidth Server
+#define SERVER_IDX              0   /* slot in taskArr */
 #define SERVER_TASK_ID          0
 #define SERVER_MAX_BUDGET       2
 #define SERVER_PERIOD           10
+
+// SRP
+#define MIN_PREEMPTION_LEVEL    UINT32_MAX
 
 #ifndef min
 #define min(a, b) (((a) < (b)) ? (a) : (b))
@@ -29,57 +37,29 @@ static const char* TAG = "SCHEDULER";
 
 static bool started = false;
 
-// Earliest Deadline First and Stack Resource Policy
-static task_t  taskArr[MAX_TASK];
-static int taskCount = 0;
-
-static resource_t resArr[MAX_SHARED_RESOURCE];
-static uint32_t globalCeiling;
-
-static int nextTaskToRelease = -1;
-static int curRunningTask    = -1;
-
+// Scheduler
 static TaskHandle_t  schedulerHandle;
 static QueueHandle_t eventQueueHandle;
 static TimerHandle_t timerHandle;
 
-// Constant Bandwitdh Server
-static uint32_t serverNextDeadline = 0;
-static uint32_t serverCurBudget     = 0;
-static uint32_t serverPendingJob   = 0;
-static TickType_t since = 0;
+// Tasks (EDF)
+static task_t taskArr[MAX_TASK];
+static int taskCount         = 0;
+static int nextTaskToRelease = -1;
+static int curRunningTask    = -1;
 
+// Shared resources (SRP)
+static resource_t resArr[MAX_SHARED_RESOURCE];
+static uint32_t globalCeiling;
+
+// Constant Bandwidth Server
 static QueueHandle_t serverJobQueueHandle;
 static TimerHandle_t serverTimerHandle;
+static uint32_t   serverCurBudget  = 0;
+static uint32_t   serverPendingJob = 0;
+static TickType_t since            = 0;
 
-/* ---------- Scheduling logic (scheduler task only) ---------- */
-
-// Pick the unready task with the earliest release and arm the one-shot timer for it.
-static void getNextTaskToRelease(void){
-    // Get task by the earliest next release time
-    int best = -1;
-    for (int i = 1; i < taskCount; ++i){ // Start at 1 since the 0th position is for CBS task
-        if (taskArr[i].state != sUNREADY) continue;
-
-        if (best == -1 || taskArr[i].nextRelease < taskArr[best].nextRelease)
-            best = i;
-    }
-
-    nextTaskToRelease = best;
-    if (best == -1){
-        xTimerStop(timerHandle, 0);
-        return;
-    }
-
-    // Re-arms the timer to wait until time to release next job
-    TickType_t now = xTaskGetTickCount();
-    TickType_t delay = (taskArr[best].nextRelease > now) ? taskArr[best].nextRelease - now : 1;
-    xTimerChangePeriod(timerHandle, delay, 10);
-
-    LOG_DEBUG(TAG, "Next release: %lu, now: %lu",
-          (unsigned long)taskArr[best].nextRelease,
-          (unsigned long)xTaskGetTickCount());
-}
+/* ---------- Scheduling: SRP + EDF ---------- */
 
 // Update the global ceilling
 static uint32_t updateSystemCeiling(void){
@@ -109,7 +89,7 @@ static int srpAndEdfJobSelect(void){
         if (t->state == sUNREADY) continue;
 
         // SRP gate
-        if (t->state == sRELEASED && t->relDeadline >= globalCeiling ) continue;
+        if (t->state == sRELEASED && t->relDeadline >= globalCeiling) continue;
 
         if (best == -1 || t->absDeadline < taskArr[best].absDeadline)
             best = i;
@@ -150,6 +130,45 @@ static void getNextJob(void){
         vTaskResume(t->handle);       /* preempted job: suspended mid-func */
 }
 
+/* ---------- Periodic tasks ---------- */
+
+// Pick the unready task with the earliest release and arm the one-shot timer for it.
+static void getNextTaskToRelease(void){
+    // Get task by the earliest next release time
+    int best = -1;
+    for (int i = SERVER_IDX + 1; i < taskCount; ++i){ // Skip the server: jobs release it, not time
+        if (taskArr[i].state != sUNREADY) continue;
+
+        if (best == -1 || taskArr[i].nextRelease < taskArr[best].nextRelease)
+            best = i;
+    }
+
+    nextTaskToRelease = best;
+    if (best == -1){
+        xTimerStop(timerHandle, 0);
+        return;
+    }
+
+    // Re-arms the timer to wait until time to release next job
+    TickType_t now = xTaskGetTickCount();
+    TickType_t delay = (taskArr[best].nextRelease > now) ? taskArr[best].nextRelease - now : 1;
+    xTimerChangePeriod(timerHandle, delay, 10);
+
+    LOG_DEBUG(TAG, "Next release: %lu, now: %lu",
+          (unsigned long)taskArr[best].nextRelease,
+          (unsigned long)xTaskGetTickCount());
+}
+
+static void onJobRelease(void){
+    if (nextTaskToRelease != -1 && taskArr[nextTaskToRelease].nextRelease <= xTaskGetTickCount()){
+        taskArr[nextTaskToRelease].state = sRELEASED;
+        LOG_DEBUG(TAG, "task %u released",
+                  taskArr[nextTaskToRelease].ID);
+    } else {
+        LOG_DEBUG(TAG, "timer fired but no task due");
+    }
+}
+
 static void onJobComplete(void){
     task_t* t = &taskArr[curRunningTask];
     TickType_t now = xTaskGetTickCount();
@@ -163,7 +182,7 @@ static void onJobComplete(void){
                   t->ID, (unsigned long)(t->absDeadline - now));
 
     // check if server task
-    if (curRunningTask == 0){
+    if (curRunningTask == SERVER_IDX){
         --serverPendingJob;
         t->state = (serverPendingJob > 0) ? sRELEASED : sUNREADY;
     } else {
@@ -174,10 +193,12 @@ static void onJobComplete(void){
     curRunningTask = -1;
 }
 
+/* ---------- Constant Bandwidth Server ---------- */
+
 static void onAperiodicArrived(void){
     if (serverPendingJob++ > 0) return;
 
-    task_t* s = &taskArr[0];
+    task_t* s = &taskArr[SERVER_IDX];
     TickType_t now = xTaskGetTickCount();
     if (s->absDeadline <= now || serverCurBudget * SERVER_PERIOD >= (s->absDeadline - now) * SERVER_MAX_BUDGET){
         s->absDeadline = now + SERVER_PERIOD;
@@ -190,27 +211,27 @@ static void chargeBudget(void){
     TickType_t now = xTaskGetTickCount();
 
     // Remove all of the used budget at once instead of remove it every tick
-    if (curRunningTask == 0)
+    if (curRunningTask == SERVER_IDX)
         serverCurBudget -= min(serverCurBudget, now - since); 
 
     // Reset server budget if reaches 0
     if (serverCurBudget == 0){ 
         serverCurBudget = SERVER_MAX_BUDGET;
-        taskArr[0].absDeadline += SERVER_PERIOD;
+        taskArr[SERVER_IDX].absDeadline += SERVER_PERIOD;
     }
-} 
+}
 
 static void armBudgetTimer(void){
     since = xTaskGetTickCount();
     
     // Re-arm timer to charge budget at the end of its job
-    if (curRunningTask == 0)
+    if (curRunningTask == SERVER_IDX)
         xTimerChangePeriod(serverTimerHandle, serverCurBudget, 0);
     else
         xTimerStop(serverTimerHandle, 0);
 }
 
-/* ---------- FreeRTOS entry points ---------- */
+/* ---------- FreeRTOS tasks ---------- */
 
 static void schedulerTask(void* arg){
     (void)arg;
@@ -225,15 +246,9 @@ static void schedulerTask(void* arg){
         switch(e){
             case eTASK_REGISTERED:
                 getNextTaskToRelease();
-                 break;
+                break;
             case eJOB_RELEASED:
-                if (nextTaskToRelease != -1 && taskArr[nextTaskToRelease].nextRelease <= xTaskGetTickCount()){
-                    taskArr[nextTaskToRelease].state = sRELEASED;
-                    LOG_DEBUG(TAG, "task %u released",
-                              taskArr[nextTaskToRelease].ID);
-                } else {
-                    LOG_DEBUG(TAG, "timer fired but no task due");
-                }
+                onJobRelease();
                 getNextTaskToRelease();
                 getNextJob();
                 break;
@@ -260,10 +275,10 @@ static void schedulerTask(void* arg){
             case eBUDGET_CHARGED:
                 getNextJob();
                 break;
-            }
- 
-        armBudgetTimer();
         }
+
+        armBudgetTimer();
+    }
 }
 
 // Every task have its own FreeRTOS task
@@ -285,6 +300,8 @@ static void serverTask(void){
     if (xQueueReceive(serverJobQueueHandle, &j, 0) == pdTRUE)
         j.func();
 }
+
+/* ---------- Timer callbacks ---------- */
 
 // Release a new job everytime timer runs out
 static void releaseTimerCallback(TimerHandle_t xTimer){
@@ -308,7 +325,7 @@ static void serverTimerCallback(TimerHandle_t xTimer){
         LOG_ERROR(TAG, "Failed to send budget charged event");
 }
 
-/* ---------- Public API ---------- */
+/* ---------- Public API: lifecycle ---------- */
 
 bool schedulerStart(void){
     if (started) return false;
@@ -411,7 +428,6 @@ void schedulerStop(void){
     taskCount = 0;
     curRunningTask = nextTaskToRelease = -1;
     
-    serverNextDeadline = 0;
     serverCurBudget    = 0;
     serverPendingJob   = 0;
 
@@ -419,6 +435,8 @@ void schedulerStop(void){
 
     LOG_DEBUG(TAG, "Scheduler stopped!");
 }
+
+/* ---------- Public API: work ---------- */
 
 bool registerTask(uint8_t ID, TickType_t period, TickType_t relDeadline, TickType_t offset, vFunc_t func, uint32_t resBitMask){
     if (!started){
@@ -488,6 +506,8 @@ bool registerJob(vFunc_t func){
     LOG_DEBUG(TAG, "registered job");
     return true;
 }
+
+/* ---------- Public API: resources ---------- */
 
 void takeLock(uint32_t ID){
     taskENTER_CRITICAL();
